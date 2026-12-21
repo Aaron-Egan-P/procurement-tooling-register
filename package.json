@@ -1,0 +1,26 @@
+{
+  "name": "procurement-tooling-register",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate:local": "wrangler d1 migrations apply tooling-register --local",
+    "migrate:remote": "wrangler d1 migrations apply tooling-register --remote"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aaron-Egan-P/procurement-tooling-register.git"
+  },
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Aaron-Egan-P/procurement-tooling-register/issues"
+  },
+  "homepage": "https://github.com/Aaron-Egan-P/procurement-tooling-register#readme",
+  "devDependencies": {
+    "wrangler": "^4.176.0",
+    "xlsx": "^0.18.5"
+  },
+  "type": "module"
+}

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tooling Register</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f2a900'/><path d='M9 23l9-9m-2-5a5 5 0 006 6l-3 3-6-6 3-3z' stroke='%2314181f' stroke-width='2.5' fill='none' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">TR</span>
+      <div>
+        <h1>Tooling Register</h1>
+        <p>Procurement</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnAdd" class="btn primary">+ Add tool</button>
+      <button id="btnImport" class="btn">Import Excel</button>
+      <button id="btnExport" class="btn">Export view</button>
+      <button id="btnActivity" class="btn ghost" title="Recent changes and imports">Activity</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sites">
+      <div class="sites-head">Sites</div>
+      <ul id="siteList"></ul>
+    </aside>
+
+    <main>
+      <div class="toolbar">
+        <select id="siteSelect" class="mobile-only" aria-label="Site"></select>
+        <input id="search" type="search" placeholder="Search description, serial, order #, vendor, person…" autocomplete="off">
+        <select id="statusFilter" aria-label="Status filter"><option value="">All statuses</option></select>
+        <span id="count" class="count"></span>
+      </div>
+      <div class="table-wrap">
+        <table id="grid">
+          <thead><tr>
+            <th data-k="purchase_date">Date</th>
+            <th data-k="order_no">Order #</th>
+            <th data-k="qty" class="num">Qty</th>
+            <th data-k="description" class="wide">Description</th>
+            <th data-k="bay">Bay</th>
+            <th data-k="assigned_to">Assigned to</th>
+            <th data-k="vendor">Vendor</th>
+            <th data-k="docket">Docket</th>
+            <th data-k="serial">Serial / code</th>
+            <th data-k="status">Status</th>
+            <th data-k="site" class="site-col">Site</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <div id="empty" class="empty" hidden></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Edit / add -->
+  <dialog id="dlgTool">
+    <form method="dialog" id="toolForm">
+      <header class="dlg-head">
+        <h2 id="toolTitle">Tool</h2>
+        <button type="button" class="x" data-close>&times;</button>
+      </header>
+      <div class="dlg-body">
+        <div class="form-grid">
+          <label class="span2">Description *<textarea name="description" rows="2" required></textarea></label>
+          <label>Site *<input name="site" list="siteOptions" required></label>
+          <label>Status<select name="status"></select></label>
+          <label>Purchase date<input name="purchase_date" type="date"></label>
+          <label>Date (original text)<input name="date_raw"></label>
+          <label>Order #<input name="order_no"></label>
+          <label>Qty<input name="qty" type="number" step="any"></label>
+          <label>Bay<input name="bay"></label>
+          <label>Assigned to (person / dept / rego)<input name="assigned_to"></label>
+          <label>Vendor / supplier<input name="vendor" list="vendorOptions"></label>
+          <label>Delivery docket #<input name="docket"></label>
+          <label>Serial / engraved code<input name="serial"></label>
+          <label>Section<input name="section"></label>
+          <label class="span2">Notes<textarea name="notes" rows="2"></textarea></label>
+        </div>
+        <p id="toolMeta" class="meta"></p>
+        <details id="historyBox" hidden>
+          <summary>Change history</summary>
+          <ul id="history" class="history"></ul>
+        </details>
+      </div>
+      <footer class="dlg-foot">
+        <button type="button" id="btnDelete" class="btn danger">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="btnSave">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Import -->
+  <dialog id="dlgImport" class="wide-dlg">
+    <div class="dlg-inner">
+      <header class="dlg-head">
+        <h2>Import from Excel</h2>
+        <button type="button" class="x" data-close>&times;</button>
+      </header>
+      <div class="dlg-body">
+        <p class="hint">Upload the tool register workbook. Each sheet becomes a site. Tick the sheets you want to bring in; you can rename the site before importing.</p>
+        <label class="file">
+          <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
+          <span id="fileLabel">Choose .xlsx file…</span>
+        </label>
+        <div id="importSheets" hidden>
+          <table class="mini" id="sheetTable">
+            <thead><tr><th><input type="checkbox" id="chkAll" title="Select all"></th><th>Sheet</th><th>Import as site</th><th class="num">Rows</th><th class="num">Already in register</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <fieldset class="modes">
+            <legend>How to handle rows</legend>
+            <label><input type="radio" name="mode" value="new" checked> <b>Add new rows only</b> — skips rows that were already imported from an earlier upload (safe to re-upload the same file)</label>
+            <label><input type="radio" name="mode" value="replace"> <b>Replace</b> — deletes previously imported rows for the ticked sites, then imports. Manually added tools are kept. Edits made in the app to imported rows are lost.</label>
+            <label><input type="radio" name="mode" value="append"> <b>Append all</b> — imports every row, even duplicates</label>
+          </fieldset>
+          <div id="preview" class="preview" hidden></div>
+        </div>
+        <div id="importResult" class="result" hidden></div>
+      </div>
+      <footer class="dlg-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Close</button>
+        <button type="button" class="btn primary" id="btnDoImport" disabled>Import</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- Activity -->
+  <dialog id="dlgActivity" class="wide-dlg">
+    <div class="dlg-inner">
+      <header class="dlg-head">
+        <h2>Activity</h2>
+        <button type="button" class="x" data-close>&times;</button>
+      </header>
+      <div class="dlg-body">
+        <h3>Imports</h3>
+        <table class="mini" id="importsTable"><thead><tr><th>When</th><th>File</th><th>Sheet → site</th><th>Mode</th><th class="num">Added</th><th class="num">Skipped</th><th class="num">Removed</th><th>By</th></tr></thead><tbody></tbody></table>
+        <h3>Recent changes</h3>
+        <ul id="activityLog" class="history"></ul>
+      </div>
+    </div>
+  </dialog>
+
+  <datalist id="siteOptions"></datalist>
+  <datalist id="vendorOptions"></datalist>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
