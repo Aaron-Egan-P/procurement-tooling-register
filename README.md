@@ -2,14 +2,16 @@
 
 Web replacement for `Tool_Register_2022.xlsx`. It runs on a Cloudflare Worker with a D1 database. Each sheet in the workbook becomes a **site**, and the whole workbook can be uploaded again at any time.
 
-- `public/` holds the frontend (plain HTML/JS, no build step). SheetJS is vendored in `public/vendor/`.
+- `public/` holds the frontend (plain HTML/JS, no build step). SheetJS is vendored in `public/vendor/`; Barlow fonts (OFL) are in `public/fonts/`.
 - `public/js/parse.js` is the Excel parser, shared by the browser and `scripts/import.mjs`.
 - `src/index.js` is the Worker API.
 - `migrations/` holds the D1 schema.
 
 ## Features
 
-- A site list with counts, search across every field, a status filter, and sortable columns
+- Styled to match IRD Job Cards (HenCo orange, Barlow type), with **light and dark mode** that follows the device setting and can be toggled from the sidebar
+- **All locations**: one card per location (one per sheet in the workbook) showing tool lines, items, bays and last purchase date. Searching here covers every location, and results are grouped by location, then bay
+- **Location page**: tools are broken into **bay sections** instead of a bay column. Each section has a header, item count, who it's assigned to, an **Add** button that fills in the bay, and can be collapsed. Chips along the top jump to each bay. `1`, `#1`, `Bay 1` and `BAY No. 1` are grouped into the same section, and `S/V` becomes "Service vehicles"
 - Add, edit and delete tools, with a status for each one (In service, Repair / warranty, Lost / stolen, Written off, Consumable)
 - A change history for each tool and an activity log (imports plus edits; it records the user's email when the site sits behind Cloudflare Access)
 - **Import Excel**: choose the workbook, tick the sheets you want, rename the site if needed, preview the rows, then import. There are three modes:

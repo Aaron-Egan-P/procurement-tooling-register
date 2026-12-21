@@ -1,159 +1,155 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en-AU">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tooling Register</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f2a900'/><path d='M9 23l9-9m-2-5a5 5 0 006 6l-3 3-6-6 3-3z' stroke='%2314181f' stroke-width='2.5' fill='none' stroke-linecap='round'/></svg>">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e252d">
+  <title>HenCo Tooling Register</title>
+  <link rel="icon" href="/img/henco.png">
+  <script>
+    // set theme before first paint
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="preload" href="/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">TR</span>
-      <div>
-        <h1>Tooling Register</h1>
-        <p>Procurement</p>
-      </div>
-    </div>
-    <div class="actions">
-      <button id="btnAdd" class="btn primary">+ Add tool</button>
-      <button id="btnImport" class="btn">Import Excel</button>
-      <button id="btnExport" class="btn">Export view</button>
-      <button id="btnActivity" class="btn ghost" title="Recent changes and imports">Activity</button>
-    </div>
-  </header>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  </svg>
 
-  <div class="layout">
-    <aside class="sites">
-      <div class="sites-head">Sites</div>
-      <ul id="siteList"></ul>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#/" aria-label="Tooling Register home">
+        <img src="/img/henco.png" alt="HenCo Group">
+        <span>Tooling Register</span>
+      </a>
+      <button class="btn btn-accent rail-new" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg><span>Add tool</span></button>
+
+      <nav class="topnav" aria-label="Main">
+        <a href="#/" data-nav="home"><svg class="ic"><use href="#i-grid"/></svg><span>All locations</span></a>
+        <a href="#/activity" data-nav="activity"><svg class="ic"><use href="#i-clock"/></svg><span>Activity</span></a>
+      </nav>
+
+      <div class="rail-label">Locations</div>
+      <nav class="sitenav" id="siteNav" aria-label="Locations"></nav>
+
+      <div class="rail-foot">
+        <button class="rail-btn" id="btnImport"><svg class="ic"><use href="#i-up"/></svg><span>Import Excel</span></button>
+        <button class="rail-btn" id="btnTheme"><svg class="ic"><use href="#i-moon"/></svg><span>Dark mode</span></button>
+        <dl class="keys">
+          <div><dt><kbd>N</kbd></dt><dd>Add tool</dd></div>
+          <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
+        </dl>
+      </div>
     </aside>
-
-    <main>
-      <div class="toolbar">
-        <select id="siteSelect" class="mobile-only" aria-label="Site"></select>
-        <input id="search" type="search" placeholder="Search description, serial, order #, vendor, person…" autocomplete="off">
-        <select id="statusFilter" aria-label="Status filter"><option value="">All statuses</option></select>
-        <span id="count" class="count"></span>
-      </div>
-      <div class="table-wrap">
-        <table id="grid">
-          <thead><tr>
-            <th data-k="purchase_date">Date</th>
-            <th data-k="order_no">Order #</th>
-            <th data-k="qty" class="num">Qty</th>
-            <th data-k="description" class="wide">Description</th>
-            <th data-k="bay">Bay</th>
-            <th data-k="assigned_to">Assigned to</th>
-            <th data-k="vendor">Vendor</th>
-            <th data-k="docket">Docket</th>
-            <th data-k="serial">Serial / code</th>
-            <th data-k="status">Status</th>
-            <th data-k="site" class="site-col">Site</th>
-          </tr></thead>
-          <tbody></tbody>
-        </table>
-        <div id="empty" class="empty" hidden></div>
-      </div>
-    </main>
+    <main id="app"></main>
   </div>
 
-  <!-- Edit / add -->
+  <!-- Add / edit tool -->
   <dialog id="dlgTool">
-    <form method="dialog" id="toolForm">
-      <header class="dlg-head">
-        <h2 id="toolTitle">Tool</h2>
-        <button type="button" class="x" data-close>&times;</button>
-      </header>
-      <div class="dlg-body">
-        <div class="form-grid">
-          <label class="span2">Description *<textarea name="description" rows="2" required></textarea></label>
-          <label>Site *<input name="site" list="siteOptions" required></label>
-          <label>Status<select name="status"></select></label>
-          <label>Purchase date<input name="purchase_date" type="date"></label>
-          <label>Date (original text)<input name="date_raw"></label>
-          <label>Order #<input name="order_no"></label>
-          <label>Qty<input name="qty" type="number" step="any"></label>
-          <label>Bay<input name="bay"></label>
-          <label>Assigned to (person / dept / rego)<input name="assigned_to"></label>
-          <label>Vendor / supplier<input name="vendor" list="vendorOptions"></label>
-          <label>Delivery docket #<input name="docket"></label>
-          <label>Serial / engraved code<input name="serial"></label>
-          <label>Section<input name="section"></label>
-          <label class="span2">Notes<textarea name="notes" rows="2"></textarea></label>
-        </div>
-        <p id="toolMeta" class="meta"></p>
-        <details id="historyBox" hidden>
-          <summary>Change history</summary>
-          <ul id="history" class="history"></ul>
-        </details>
+    <form id="toolForm" method="dialog">
+      <div class="dlg-title">
+        <h2 id="toolTitle">Add tool</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
-      <footer class="dlg-foot">
-        <button type="button" id="btnDelete" class="btn danger">Delete</button>
-        <span class="spacer"></span>
+      <label class="field"><span>Description *</span><textarea name="description" rows="2" required></textarea></label>
+      <div class="row">
+        <label class="field"><span>Location *</span><input type="text" name="site" list="siteOptions" required></label>
+        <label class="field"><span>Bay</span><input type="text" name="bay" list="bayOptions" placeholder="e.g. #1, S/V, P.O."></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Assigned to</span><input type="text" name="assigned_to" placeholder="Person, department or rego"></label>
+        <label class="field"><span>Status</span><select name="status"></select></label>
+      </div>
+      <div class="row row-3">
+        <label class="field"><span>Purchase date</span><input type="date" name="purchase_date"></label>
+        <label class="field"><span>Qty</span><input type="number" step="any" name="qty"></label>
+        <label class="field"><span>Order #</span><input type="text" name="order_no"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Vendor / supplier</span><input type="text" name="vendor" list="vendorOptions"></label>
+        <label class="field"><span>Delivery docket #</span><input type="text" name="docket"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span>Serial / engraved code</span><input type="text" name="serial"></label>
+        <label class="field"><span>Section</span><input type="text" name="section" placeholder="Optional sub-heading"></label>
+      </div>
+      <label class="field"><span>Notes</span><textarea name="notes" rows="2"></textarea></label>
+      <input type="hidden" name="date_raw">
+      <p id="toolMeta" class="hint"></p>
+      <details id="historyBox" hidden>
+        <summary>Change history</summary>
+        <ul id="history" class="history"></ul>
+      </details>
+      <div class="actions">
+        <button type="button" id="btnDelete" class="btn btn-danger btn-ghost"><svg class="ic"><use href="#i-trash"/></svg>Delete</button>
+        <span class="grow"></span>
         <button type="button" class="btn" data-close>Cancel</button>
-        <button type="submit" class="btn primary" id="btnSave">Save</button>
-      </footer>
+        <button type="submit" class="btn btn-accent" id="btnSave"><svg class="ic"><use href="#i-check"/></svg>Save</button>
+      </div>
     </form>
   </dialog>
 
   <!-- Import -->
-  <dialog id="dlgImport" class="wide-dlg">
-    <div class="dlg-inner">
-      <header class="dlg-head">
+  <dialog id="dlgImport" class="dlg-wide">
+    <div class="dlg-pad">
+      <div class="dlg-title">
         <h2>Import from Excel</h2>
-        <button type="button" class="x" data-close>&times;</button>
-      </header>
-      <div class="dlg-body">
-        <p class="hint">Upload the tool register workbook. Each sheet becomes a site. Tick the sheets you want to bring in; you can rename the site before importing.</p>
-        <label class="file">
-          <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
-          <span id="fileLabel">Choose .xlsx file…</span>
-        </label>
-        <div id="importSheets" hidden>
-          <table class="mini" id="sheetTable">
-            <thead><tr><th><input type="checkbox" id="chkAll" title="Select all"></th><th>Sheet</th><th>Import as site</th><th class="num">Rows</th><th class="num">Already in register</th><th></th></tr></thead>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <p class="hint">Upload the tool register workbook. Each sheet is a location. Tick the sheets to bring in, and rename the location first if you need to.</p>
+      <label class="dropzone" id="dropzone">
+        <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls" hidden>
+        <svg class="ic"><use href="#i-up"/></svg><span id="fileLabel">Choose or drop the .xlsx file</span>
+      </label>
+      <div id="importSheets" hidden>
+        <div class="list scroll">
+          <table class="data dense" id="sheetTable">
+            <thead><tr><th><input type="checkbox" id="chkAll" title="Select all"></th><th>Sheet</th><th>Import as location</th><th class="num">Rows</th><th class="num">In register</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
-          <fieldset class="modes">
-            <legend>How to handle rows</legend>
-            <label><input type="radio" name="mode" value="new" checked> <b>Add new rows only</b> — skips rows that were already imported from an earlier upload (safe to re-upload the same file)</label>
-            <label><input type="radio" name="mode" value="replace"> <b>Replace</b> — deletes previously imported rows for the ticked sites, then imports. Manually added tools are kept. Edits made in the app to imported rows are lost.</label>
-            <label><input type="radio" name="mode" value="append"> <b>Append all</b> — imports every row, even duplicates</label>
-          </fieldset>
-          <div id="preview" class="preview" hidden></div>
         </div>
-        <div id="importResult" class="result" hidden></div>
+        <fieldset class="modes">
+          <legend>Rows already in the register</legend>
+          <label><input type="radio" name="mode" value="new" checked><span><b>Add new rows only.</b> Skips rows already imported, so re-uploading the same file is safe.</span></label>
+          <label><input type="radio" name="mode" value="replace"><span><b>Replace.</b> Removes earlier imported rows for the ticked locations, then imports. Tools added in the app are kept; edits to imported rows are lost.</span></label>
+          <label><input type="radio" name="mode" value="append"><span><b>Append all.</b> Imports every row, even duplicates.</span></label>
+        </fieldset>
+        <div id="preview" hidden></div>
       </div>
-      <footer class="dlg-foot">
-        <span class="spacer"></span>
+      <div id="importResult" class="result" hidden></div>
+      <div class="actions">
+        <span class="grow"></span>
         <button type="button" class="btn" data-close>Close</button>
-        <button type="button" class="btn primary" id="btnDoImport" disabled>Import</button>
-      </footer>
-    </div>
-  </dialog>
-
-  <!-- Activity -->
-  <dialog id="dlgActivity" class="wide-dlg">
-    <div class="dlg-inner">
-      <header class="dlg-head">
-        <h2>Activity</h2>
-        <button type="button" class="x" data-close>&times;</button>
-      </header>
-      <div class="dlg-body">
-        <h3>Imports</h3>
-        <table class="mini" id="importsTable"><thead><tr><th>When</th><th>File</th><th>Sheet → site</th><th>Mode</th><th class="num">Added</th><th class="num">Skipped</th><th class="num">Removed</th><th>By</th></tr></thead><tbody></tbody></table>
-        <h3>Recent changes</h3>
-        <ul id="activityLog" class="history"></ul>
+        <button type="button" class="btn btn-accent" id="btnDoImport" disabled>Import</button>
       </div>
     </div>
   </dialog>
 
   <datalist id="siteOptions"></datalist>
+  <datalist id="bayOptions"></datalist>
   <datalist id="vendorOptions"></datalist>
-  <div id="toast" class="toast" hidden></div>
-
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/js/app.js"></script>
 </body>
 </html>

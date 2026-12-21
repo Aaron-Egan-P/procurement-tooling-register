@@ -93,7 +93,12 @@ function parseQty(v) {
 
 function str(v) {
   if (v === null || v === undefined) return null;
-  if (v instanceof Date) return parseDate(v).iso;
+  if (v instanceof Date) {
+    // A small number in a date-formatted cell (e.g. bay "2" shown as 02/01/1900): give the number back
+    const serial = Math.round((v.getTime() - Date.UTC(1899, 11, 30)) / 86400000);
+    if (serial > 0 && serial < 1000) return String(serial);
+    return parseDate(v).iso;
+  }
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(v);
   return v;
 }

@@ -49,7 +49,10 @@ async function runBatches(db, stmts, size = 90) {
 
 async function listSites(env) {
   const { results } = await env.DB.prepare(
-    `SELECT site, COUNT(*) AS count, SUM(COALESCE(qty,0)) AS qty FROM tools GROUP BY site ORDER BY site`
+    `SELECT site, COUNT(*) AS count, SUM(COALESCE(qty,0)) AS qty,
+            COUNT(DISTINCT UPPER(TRIM(bay))) AS bays, MAX(purchase_date) AS last_purchase,
+            MAX(updated_at) AS last_updated
+       FROM tools GROUP BY site ORDER BY site`
   ).all();
   return json(results);
 }
