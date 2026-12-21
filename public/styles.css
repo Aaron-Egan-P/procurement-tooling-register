@@ -358,7 +358,7 @@ table.data tr.inactive strong { text-decoration: line-through; }
 #toolForm.readonly input:disabled, #toolForm.readonly select:disabled, #toolForm.readonly textarea:disabled {
   background: var(--paper-2); border-color: var(--rule-soft); color: var(--ink); opacity: 1; cursor: default; -webkit-text-fill-color: var(--ink); }
 #toolForm.readonly input[type=date]::-webkit-calendar-picker-indicator { display: none; }
-#toolForm.readonly ::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
+#toolForm.readonly :disabled::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
 #toolForm.readonly select { background-image: none; }
 @media (max-width: 820px) {
   /* bottom bar: locations, sign in/out, theme, add. Admin pages are desktop-only. */
@@ -366,3 +366,4 @@ table.data tr.inactive strong { text-decoration: line-through; }
   .who, #btnPw, #btnImport, .topnav a[data-nav=activity], .topnav a[data-nav=users] { display: none !important; }
   .role-pick { grid-template-columns: 1fr; }
 }
+#toolForm.bay-only [name=bay] { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(242, 101, 34, .2); }

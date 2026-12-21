@@ -1,4 +1,4 @@
-// Usage: node scripts/import.mjs <workbook.xlsx> <base-url> [mode] [sheet names...]
+// Usage: TR_USER=<procurement user> TR_PASS=<password> node scripts/import.mjs <workbook.xlsx> <base-url> [mode] [sheet names...]
 // Pushes sheets from the workbook to the register's /api/import (same as the web Import button).
 import XLSX from 'xlsx';
 import { readFileSync } from 'fs';
@@ -12,6 +12,12 @@ const headers = { 'content-type': 'application/json' };
 if (process.env.CF_ACCESS_CLIENT_ID) {
   headers['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;
   headers['CF-Access-Client-Secret'] = process.env.CF_ACCESS_CLIENT_SECRET;
+}
+// Sign in with a procurement login: TR_USER=aaron TR_PASS=... node scripts/import.mjs ...
+if (process.env.TR_USER) {
+  const r = await fetch(new URL('/api/auth/login', base), { method: 'POST', headers, body: JSON.stringify({ username: process.env.TR_USER, password: process.env.TR_PASS }) });
+  if (!r.ok) { console.error('Sign-in failed:', (await r.json().catch(() => ({}))).error || r.status); process.exit(1); }
+  headers.cookie = (r.headers.get('set-cookie') || '').split(';')[0];
 }
 const sheets = parseWorkbook(XLSX, readFileSync(file)).filter((s) => s.rows.length && (!only.length || only.includes(s.sheet)));
 const CHUNK = 150;

@@ -390,7 +390,10 @@ function logLine(l) {
 
 // ---------------- Add / edit ----------------
 function openTool(row, defaults = {}) {
-  const readOnly = row ? !isProc() : !canAdd();
+  const mySitesFor = role() === 'foreman' && state.user.sites?.length ? state.user.sites : null;
+  // foreman editing an existing tool: only the bay, and only at their own locations
+  const bayOnly = !!row && role() === 'foreman' && (!mySitesFor || mySitesFor.some((x) => x.toLowerCase() === String(row.site).toLowerCase()));
+  const readOnly = row ? !isProc() && !bayOnly : !canAdd();
   if (!row && readOnly) { openLogin('Sign in to add tools.'); return; }
   state.editing = row || null;
   const f = $('#toolForm');
@@ -403,17 +406,20 @@ function openTool(row, defaults = {}) {
   const data = row || { status: 'In service', qty: 1, purchase_date: today, ...defaults, site };
   for (const el of f.elements) {
     if (el.name && el.name in data) el.value = data[el.name] ?? '';
-    if (el.name) el.disabled = readOnly;
+    if (el.name) el.disabled = readOnly || (bayOnly && el.name !== 'bay');
   }
+  if (row) $('#bayOptions').innerHTML = groupByBay(state.rows.filter((r) => r.site === row.site)).filter((b) => b.raw).map((b) => `<option value="${esc(b.raw)}">`).join('');
   $('#siteOptions').innerHTML = (mySites || state.sites.map((x) => x.site)).map((x) => `<option value="${esc(x)}">`).join('');
-  $('#toolForm').classList.toggle('readonly', readOnly);
-  $('#toolTitle').textContent = row ? (readOnly ? 'Tool details' : 'Edit tool') : 'Add tool';
-  $('#btnDelete').hidden = !row || readOnly;
+  $('#toolForm').classList.toggle('readonly', readOnly || bayOnly);
+  $('#toolForm').classList.toggle('bay-only', bayOnly);
+  $('#toolTitle').textContent = row ? (readOnly ? 'Tool details' : bayOnly ? 'Move to another bay' : 'Edit tool') : 'Add tool';
+  $('#btnDelete').hidden = !row || !isProc();
   $('#btnSave').hidden = readOnly;
   $('#btnCancel').textContent = readOnly ? 'Close' : 'Cancel';
   $('#toolMeta').textContent = row
     ? `${row.source === 'import' ? `Imported from sheet row ${row.source_row ?? '?'}` : 'Added in the app'}${row.date_raw && !row.purchase_date ? ` · original date text “${row.date_raw}”` : ''} · updated ${fmtWhen(row.updated_at)}${row.updated_by ? ' by ' + row.updated_by : ''}`
     : (mySites ? `Your login can add tools to: ${mySites.join(', ')}` : '');
+  if (bayOnly) $('#toolMeta').textContent = 'Foreman access: you can change the bay. Ask procurement to change anything else.';
   const hb = $('#historyBox');
   hb.hidden = !row || !isProc(); hb.open = false;
   $('#history').innerHTML = '';
@@ -421,7 +427,8 @@ function openTool(row, defaults = {}) {
     $('#history').innerHTML = log.map(logLine).join('') || '<li class="muted">No changes since it was added.</li>';
   }).catch(() => {});
   $('#dlgTool').showModal();
-  if (!readOnly) (row ? f.description : (data.site ? f.description : f.site)).focus();
+  if (bayOnly) { f.bay.focus(); f.bay.select(); }
+  else if (!readOnly) (row ? f.description : (data.site ? f.description : f.site)).focus();
 }
 
 async function saveTool(ev) {
@@ -434,7 +441,7 @@ async function saveTool(ev) {
   $('#btnSave').disabled = true;
   try {
     const editing = state.editing;
-    if (editing) await api(`/api/tools/${editing.id}`, { method: 'PUT', body });
+    if (editing) await api(`/api/tools/${editing.id}`, { method: 'PUT', body: isProc() ? body : { bay: body.bay } });
     else await api('/api/tools', { method: 'POST', body });
     $('#dlgTool').close();
     toast(editing ? 'Saved' : 'Tool added');

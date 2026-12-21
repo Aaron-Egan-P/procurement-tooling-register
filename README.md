@@ -56,7 +56,7 @@ Open the site, click **Import Excel**, choose `Tool_Register_2022.xlsx`, tick **
 The same thing can be done from the command line:
 
 ```bash
-node scripts/import.mjs Tool_Register_2022.xlsx https://<your-worker-url> new "Procurement S.A."
+TR_USER=aaron TR_PASS='your password' node scripts/import.mjs Tool_Register_2022.xlsx https://<your-worker-url> new "Procurement S.A."
 ```
 
 ## Logins and access
@@ -64,7 +64,7 @@ node scripts/import.mjs Tool_Register_2022.xlsx https://<your-worker-url> new "P
 | Who | Can do |
 |---|---|
 | **Procurement** login | Everything: add, edit, delete, import, export, the activity log, and managing users |
-| **Foreman** login | View, and **add** tools. Can't edit or delete. Can be limited to certain locations |
+| **Foreman** login | View, **add** tools, and **change the bay** of existing tools. Can't change any other field or delete. Can be limited to certain locations (this applies to bay changes too) |
 | Not signed in | View and export only |
 
 - **First login:** the first time the site opens with no users, it asks you to create the first procurement login. Do this straight after deploying. To lock that step down further, add a secret named `SETUP_KEY` (Worker → Settings → Variables and Secrets); the setup form will then ask for it.
