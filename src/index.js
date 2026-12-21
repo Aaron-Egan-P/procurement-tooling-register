@@ -115,11 +115,11 @@ async function updateTool(env, req, id) {
   if (!old) return bad('Not found', 404);
   const u = REQ_USER.get(req);
   if (u && u.role === 'foreman') {
-    // foremen may only move a tool to another bay, within their own locations
+    // foremen may only change a tool's bay and status, within their own locations
     if (Array.isArray(u.sites) && u.sites.length && !u.sites.some((x) => x.toLowerCase() === String(old.site).toLowerCase())) {
       return bad(`Your login can only change tools at: ${u.sites.join(', ')}`, 403);
     }
-    body = { bay: body.bay };
+    body = { bay: body.bay, status: body.status };
   }
   const changes = {};
   for (const k of EDITABLE) {
@@ -280,7 +280,7 @@ export default {
       if (t) {
         const id = Number(t[1]);
         if (!t[2] && m === 'GET') { const r = await getTool(env, id); return r ? json(r) : bad('Not found', 404); }
-        if (!t[2] && m === 'PUT' && canAdd) return await updateTool(env, req, id); // foreman: bay only (enforced in updateTool)
+        if (!t[2] && m === 'PUT' && canAdd) return await updateTool(env, req, id); // foreman: bay + status only (enforced in updateTool)
         if (!isProc) return denied();
         if (t[2] && m === 'GET') return await toolLog(env, id);
         if (!t[2] && m === 'DELETE') return await deleteTool(env, req, id);

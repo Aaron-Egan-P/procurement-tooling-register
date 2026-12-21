@@ -64,10 +64,11 @@ TR_USER=aaron TR_PASS='your password' node scripts/import.mjs Tool_Register_2022
 | Who | Can do |
 |---|---|
 | **Procurement** login | Everything: add, edit, delete, import, export, the activity log, and managing users |
-| **Foreman** login | View, **add** tools, and **change the bay** of existing tools. Can't change any other field or delete. Can be limited to certain locations (this applies to bay changes too) |
+| **Foreman** login | View, **add** tools, and change the **bay** and **status** of existing tools. Can't change any other field or delete. Can be limited to certain locations (this applies to their edits too) |
 | Not signed in | View and export only |
 
 - **First login:** the first time the site opens with no users, it asks you to create the first procurement login. Do this straight after deploying. To lock that step down further, add a secret named `SETUP_KEY` (Worker → Settings → Variables and Secrets); the setup form will then ask for it.
+- **Serial check:** before a tool is added, or its serial changed, a confirmation step shows the serial one character per box and highlights letters that look like numbers (O/0, I/1, S/5, B/8, Z/2). It also warns if that serial is already in the register, and asks for confirmation if no serial was entered.
 - **Adding people:** go to **Users → Add user**, choose Procurement or Foreman, optionally tick the locations a foreman can add to, and set a temporary password. They have to change it the first time they sign in.
 - **Disabling or resetting:** edit a user to reset their password or untick **Account active**. Either change signs them out straight away.
 - **Security details:** passwords are hashed with PBKDF2-SHA256 (100k iterations). Sessions are HttpOnly cookies that last 30 days. A username is locked for 15 minutes after 8 failed sign-ins. Every change is logged against the username that made it.

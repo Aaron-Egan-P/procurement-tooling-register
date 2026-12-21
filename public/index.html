@@ -229,6 +229,24 @@
     </form>
   </dialog>
 
+  <!-- Serial number check before saving -->
+  <dialog id="dlgSerial" class="dlg-narrow">
+    <div class="dlg-pad">
+      <div class="dlg-title">
+        <h2 id="serialTitle">Check the serial number</h2>
+      </div>
+      <p class="hint" id="serialDesc"></p>
+      <div class="serial-show" id="serialShow"></div>
+      <p class="serial-tip" id="serialTip"></p>
+      <div class="form-error serial-warn" id="serialDup" hidden></div>
+      <div class="actions">
+        <button type="button" class="btn" id="serialFix">Go back and fix</button>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-accent" id="serialOk"><svg class="ic"><use href="#i-check"/></svg><span>Yes, it's correct</span></button>
+      </div>
+    </div>
+  </dialog>
+
   <datalist id="siteOptions"></datalist>
   <datalist id="bayOptions"></datalist>
   <datalist id="vendorOptions"></datalist>

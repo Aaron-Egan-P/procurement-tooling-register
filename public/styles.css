@@ -359,11 +359,22 @@ table.data tr.inactive strong { text-decoration: line-through; }
   background: var(--paper-2); border-color: var(--rule-soft); color: var(--ink); opacity: 1; cursor: default; -webkit-text-fill-color: var(--ink); }
 #toolForm.readonly input[type=date]::-webkit-calendar-picker-indicator { display: none; }
 #toolForm.readonly :disabled::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
-#toolForm.readonly select { background-image: none; }
+#toolForm.readonly select:disabled { background-image: none; }
 @media (max-width: 820px) {
   /* bottom bar: locations, sign in/out, theme, add. Admin pages are desktop-only. */
   .account { display: contents; }
   .who, #btnPw, #btnImport, .topnav a[data-nav=activity], .topnav a[data-nav=users] { display: none !important; }
   .role-pick { grid-template-columns: 1fr; }
 }
-#toolForm.bay-only [name=bay] { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(242, 101, 34, .2); }
+#toolForm.bay-only [name=bay], #toolForm.bay-only [name=status] { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(242, 101, 34, .2); }
+
+/* ================= Serial check ================= */
+.serial-show { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding: 18px 12px; background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--r-md); }
+.sc { display: inline-grid; place-items: center; min-width: 30px; height: 42px; padding: 0 4px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper);
+  font: 600 24px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); }
+.sc.tricky { border-color: var(--amber); background: var(--amber-wash); color: var(--amber); }
+.sc.sp { min-width: 12px; border: 0; background: transparent; }
+.serial-none { font-family: var(--cond); font-weight: 700; font-size: 24px; color: var(--amber); }
+.serial-tip { font-size: 13.5px; color: var(--slate); margin: 0; }
+.serial-warn { background: var(--amber-wash); color: var(--amber); }
+.serial-warn ul { margin: 4px 0; padding-left: 18px; }

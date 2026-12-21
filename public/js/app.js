@@ -26,6 +26,7 @@ const ROLE_LABEL = { procurement: 'Procurement', foreman: 'Foreman', viewer: 'Re
 const role = () => state.user?.role || 'viewer';
 const isProc = () => role() === 'procurement';
 const canAdd = () => role() === 'procurement' || role() === 'foreman';
+const FOREMAN_EDITABLE = ['bay', 'status'];
 
 const state = {
   sites: [],
@@ -391,7 +392,7 @@ function logLine(l) {
 // ---------------- Add / edit ----------------
 function openTool(row, defaults = {}) {
   const mySitesFor = role() === 'foreman' && state.user.sites?.length ? state.user.sites : null;
-  // foreman editing an existing tool: only the bay, and only at their own locations
+  // foreman editing an existing tool: only bay + status, and only at their own locations
   const bayOnly = !!row && role() === 'foreman' && (!mySitesFor || mySitesFor.some((x) => x.toLowerCase() === String(row.site).toLowerCase()));
   const readOnly = row ? !isProc() && !bayOnly : !canAdd();
   if (!row && readOnly) { openLogin('Sign in to add tools.'); return; }
@@ -406,20 +407,20 @@ function openTool(row, defaults = {}) {
   const data = row || { status: 'In service', qty: 1, purchase_date: today, ...defaults, site };
   for (const el of f.elements) {
     if (el.name && el.name in data) el.value = data[el.name] ?? '';
-    if (el.name) el.disabled = readOnly || (bayOnly && el.name !== 'bay');
+    if (el.name) el.disabled = readOnly || (bayOnly && !FOREMAN_EDITABLE.includes(el.name));
   }
   if (row) $('#bayOptions').innerHTML = groupByBay(state.rows.filter((r) => r.site === row.site)).filter((b) => b.raw).map((b) => `<option value="${esc(b.raw)}">`).join('');
   $('#siteOptions').innerHTML = (mySites || state.sites.map((x) => x.site)).map((x) => `<option value="${esc(x)}">`).join('');
   $('#toolForm').classList.toggle('readonly', readOnly || bayOnly);
   $('#toolForm').classList.toggle('bay-only', bayOnly);
-  $('#toolTitle').textContent = row ? (readOnly ? 'Tool details' : bayOnly ? 'Move to another bay' : 'Edit tool') : 'Add tool';
+  $('#toolTitle').textContent = row ? (readOnly ? 'Tool details' : bayOnly ? 'Update bay or status' : 'Edit tool') : 'Add tool';
   $('#btnDelete').hidden = !row || !isProc();
   $('#btnSave').hidden = readOnly;
   $('#btnCancel').textContent = readOnly ? 'Close' : 'Cancel';
   $('#toolMeta').textContent = row
     ? `${row.source === 'import' ? `Imported from sheet row ${row.source_row ?? '?'}` : 'Added in the app'}${row.date_raw && !row.purchase_date ? ` · original date text “${row.date_raw}”` : ''} · updated ${fmtWhen(row.updated_at)}${row.updated_by ? ' by ' + row.updated_by : ''}`
     : (mySites ? `Your login can add tools to: ${mySites.join(', ')}` : '');
-  if (bayOnly) $('#toolMeta').textContent = 'Foreman access: you can change the bay. Ask procurement to change anything else.';
+  if (bayOnly) $('#toolMeta').textContent = 'Foreman access: you can change the bay and status. Ask procurement to change anything else.';
   const hb = $('#historyBox');
   hb.hidden = !row || !isProc(); hb.open = false;
   $('#history').innerHTML = '';
@@ -438,10 +439,13 @@ async function saveTool(ev) {
   for (const el of f.elements) if (el.name) body[el.name] = el.value;
   if (body.purchase_date) body.date_raw = ''; // a real date replaces the old text
   else delete body.date_raw;
+  const editing = state.editing;
+  // double-check the serial when adding a tool, or when its serial is being changed
+  const serialChanged = !editing || (isProc() && (editing.serial || '') !== body.serial.trim());
+  if (serialChanged && !(await confirmSerial(body))) { f.serial.focus(); f.serial.select(); return; }
   $('#btnSave').disabled = true;
   try {
-    const editing = state.editing;
-    if (editing) await api(`/api/tools/${editing.id}`, { method: 'PUT', body: isProc() ? body : { bay: body.bay } });
+    if (editing) await api(`/api/tools/${editing.id}`, { method: 'PUT', body: isProc() ? body : { bay: body.bay, status: body.status } });
     else await api('/api/tools', { method: 'POST', body });
     $('#dlgTool').close();
     toast(editing ? 'Saved' : 'Tool added');
@@ -902,4 +906,65 @@ function bindAuth() {
   $('#userForm').addEventListener('submit', submitUser);
   $('#userForm').addEventListener('change', (e) => { if (e.target.name === 'role') syncRolePick(); });
   $('#btnUserDelete').onclick = deleteUser;
+}
+
+
+// ---------------- Serial number check ----------------
+const NO_SERIAL = /^(n\/?a|n\/?r|nil|none|not required|tba|t\.b\.a\.?|-+)$/i;
+
+function serialHtml(serial) {
+  // one box per character, easy-to-confuse characters highlighted
+  return [...serial].map((c) => {
+    if (c === ' ') return '<span class="sc sp"></span>';
+    const tricky = /[OILSBZ]/i.test(c); // letters that look like 0 1 1 5 8 2
+    return `<span class="sc${tricky ? ' tricky' : ''}">${esc(c)}</span>`;
+  }).join('');
+}
+
+async function findSerialMatches(serial, excludeId) {
+  try {
+    const rows = await api('/api/tools?q=' + encodeURIComponent(serial));
+    const norm = (x) => String(x || '').replace(/\s+/g, '').toUpperCase();
+    return rows.filter((r) => r.id !== excludeId && norm(r.serial) === norm(serial));
+  } catch { return []; }
+}
+
+function confirmSerial(body) {
+  return new Promise(async (resolve) => {
+    const dlg = $('#dlgSerial');
+    const serial = String(body.serial || '').trim();
+    const missing = !serial || NO_SERIAL.test(serial);
+    const editing = state.editing;
+    $('#serialTitle').textContent = missing ? 'No serial number?' : 'Check the serial number';
+    $('#serialDesc').innerHTML = `<b>${esc(body.description || 'This tool')}</b>${body.site ? ` · ${esc(body.site)}` : ''}${body.bay ? ` · ${esc(bayInfo(body.bay).label)}` : ''}`;
+    $('#serialShow').innerHTML = missing
+      ? `<span class="serial-none">${serial ? esc(serial) : 'No serial entered'}</span>`
+      : serialHtml(serial);
+    $('#serialTip').innerHTML = missing
+      ? "Most power tools, batteries and chargers have a serial or engraved code on the label. Only carry on if this tool really doesn't have one."
+      : (/[OILSBZ]/i.test(serial)
+        ? 'Compare it with the label on the tool, character by character. The <b>highlighted letters</b> look like numbers (O/0, I/1, L/1, S/5, B/8, Z/2). Make sure they really are letters on the label.'
+        : 'Compare it with the label on the tool, character by character.');
+    $('#serialOk span').textContent = missing ? "Correct, it has no serial" : "Yes, it's correct";
+    $('#serialFix').textContent = missing ? 'Go back and add it' : 'Go back and fix';
+    const dup = $('#serialDup');
+    dup.hidden = true;
+
+    const done = (ok) => { dlg.removeEventListener('cancel', onCancel); dlg.close(); resolve(ok); };
+    const onCancel = (e) => { e.preventDefault(); done(false); };
+    dlg.addEventListener('cancel', onCancel);
+    $('#serialOk').onclick = () => done(true);
+    $('#serialFix').onclick = () => done(false);
+    dlg.showModal();
+    $('#serialFix').focus(); // default to going back, so Enter doesn't skip the check
+
+    if (!missing) {
+      const matches = await findSerialMatches(serial, editing?.id);
+      if (matches.length && dlg.open) {
+        dup.innerHTML = `<b>This serial is already in the register:</b><ul>${matches.slice(0, 5).map((r) =>
+          `<li>${esc(r.description)} · ${esc(r.site)}${r.bay ? ' · ' + esc(bayInfo(r.bay).label) : ''}</li>`).join('')}</ul>Check you aren't adding the same tool twice.`;
+        dup.hidden = false;
+      }
+    }
+  });
 }
