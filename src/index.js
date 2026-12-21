@@ -1,4 +1,5 @@
 // Procurement Tooling Register - Cloudflare Worker (API) + static assets (public/)
+import { authRoutes, userRoutes, currentUser } from './auth.js';
 
 const EDITABLE = [
   'site', 'purchase_date', 'date_raw', 'order_no', 'qty', 'description', 'bay',
@@ -17,8 +18,11 @@ const json = (data, status = 200) =>
   });
 const bad = (msg, status = 400) => json({ error: msg }, status);
 
+// signed-in user for each request (set by the router)
+const REQ_USER = new WeakMap();
 function userOf(req) {
-  return req.headers.get('cf-access-authenticated-user-email') || null;
+  const u = REQ_USER.get(req);
+  return u ? u.username : (req.headers.get('cf-access-authenticated-user-email') || null);
 }
 
 function cleanVal(k, v) {
@@ -86,7 +90,12 @@ async function createTool(env, req) {
   if (!body) return bad('Invalid JSON');
   const rec = {};
   for (const k of EDITABLE) { const v = cleanVal(k, body[k]); if (v !== undefined) rec[k] = v; }
-  if (!rec.site) return bad('Site is required');
+  if (!rec.site) return bad('Location is required');
+  const u = REQ_USER.get(req);
+  if (u && u.role === 'foreman' && Array.isArray(u.sites) && u.sites.length
+      && !u.sites.some((x) => x.toLowerCase() === rec.site.toLowerCase())) {
+    return bad(`Your login can only add tools to: ${u.sites.join(', ')}`, 403);
+  }
   if (!rec.description) return bad('Description is required');
   if (rec.status && !STATUSES.includes(rec.status)) return bad('Unknown status');
   const user = userOf(req);
@@ -214,7 +223,7 @@ async function health(env) {
   if (!env.DB) return bad('No D1 binding named DB on this Worker. Check d1_databases in wrangler.jsonc.', 500);
   const { results } = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all();
   const have = results.map((r) => r.name);
-  const missing = ['tools', 'imports', 'tool_log'].filter((t) => !have.includes(t));
+  const missing = ['tools', 'imports', 'tool_log', 'users', 'sessions'].filter((t) => !have.includes(t));
   if (missing.length) return bad(`Database tables missing (${missing.join(', ')}). Run: npx wrangler d1 migrations apply tooling-register --remote`, 500);
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM tools').first();
   return json({ ok: true, tools: n.n });
@@ -230,20 +239,41 @@ export default {
 
     try {
       const m = req.method;
-      if (p === '/api/meta' && m === 'GET') return json({ statuses: STATUSES, user: userOf(req) });
+      // CSRF: state-changing calls must be JSON (forces a CORS preflight from other sites)
+      if (m !== 'GET' && m !== 'HEAD' && !(req.headers.get('content-type') || '').includes('application/json')) {
+        return bad('Requests must be JSON', 415);
+      }
       if (p === '/api/health' && m === 'GET') return await health(env);
+      if (p.startsWith('/api/auth/')) { const r = await authRoutes(env, req, p); if (r) return r; return bad('Not found', 404); }
+
+      const user = await currentUser(env, req);
+      if (user) REQ_USER.set(req, user);
+      const role = user?.role || 'viewer';
+      const isProc = role === 'procurement';
+      const canAdd = isProc || role === 'foreman';
+      const denied = () => bad(user ? "Your login doesn't have access to do that" : 'Sign in to do that', user ? 403 : 401);
+
+      if (p === '/api/meta' && m === 'GET') return json({ statuses: STATUSES, user });
+
+      // read only: anyone
       if (p === '/api/sites' && m === 'GET') return await listSites(env);
       if (p === '/api/tools' && m === 'GET') return await listTools(env, url);
-      if (p === '/api/tools' && m === 'POST') return await createTool(env, req);
-      if (p === '/api/import' && m === 'POST') return await importSheets(env, req);
-      if (p === '/api/imports' && m === 'GET') return await listImports(env);
-      if (p === '/api/log' && m === 'GET') return await recentLog(env);
+
+      // add: foreman + procurement
+      if (p === '/api/tools' && m === 'POST') return canAdd ? await createTool(env, req) : denied();
+
+      // everything else: procurement
+      if (p.startsWith('/api/users')) { if (!isProc) return denied(); const r = await userRoutes(env, req, p, user); if (r) return r; return bad('Not found', 404); }
+      if (p === '/api/import' && m === 'POST') return isProc ? await importSheets(env, req) : denied();
+      if (p === '/api/imports' && m === 'GET') return isProc ? await listImports(env) : denied();
+      if (p === '/api/log' && m === 'GET') return isProc ? await recentLog(env) : denied();
 
       const t = p.match(/^\/api\/tools\/(\d+)(\/log)?$/);
       if (t) {
         const id = Number(t[1]);
-        if (t[2] && m === 'GET') return await toolLog(env, id);
         if (!t[2] && m === 'GET') { const r = await getTool(env, id); return r ? json(r) : bad('Not found', 404); }
+        if (!isProc) return denied();
+        if (t[2] && m === 'GET') return await toolLog(env, id);
         if (!t[2] && m === 'PUT') return await updateTool(env, req, id);
         if (!t[2] && m === 'DELETE') return await deleteTool(env, req, id);
       }

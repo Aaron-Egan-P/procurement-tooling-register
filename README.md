@@ -59,9 +59,23 @@ The same thing can be done from the command line:
 node scripts/import.mjs Tool_Register_2022.xlsx https://<your-worker-url> new "Procurement S.A."
 ```
 
-### Lock it down (recommended)
+## Logins and access
 
-The app has no login of its own. Put it behind **Cloudflare Access** (Zero Trust → Access → Applications → Self-hosted, pointed at the worker hostname, with a policy that allows the procurement team's emails). After that, edits and imports are logged against each person's email automatically. To use `scripts/import.mjs` against a protected site, create an Access service token and set `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`.
+| Who | Can do |
+|---|---|
+| **Procurement** login | Everything: add, edit, delete, import, export, the activity log, and managing users |
+| **Foreman** login | View, and **add** tools. Can't edit or delete. Can be limited to certain locations |
+| Not signed in | View and export only |
+
+- **First login:** the first time the site opens with no users, it asks you to create the first procurement login. Do this straight after deploying. To lock that step down further, add a secret named `SETUP_KEY` (Worker → Settings → Variables and Secrets); the setup form will then ask for it.
+- **Adding people:** go to **Users → Add user**, choose Procurement or Foreman, optionally tick the locations a foreman can add to, and set a temporary password. They have to change it the first time they sign in.
+- **Disabling or resetting:** edit a user to reset their password or untick **Account active**. Either change signs them out straight away.
+- **Security details:** passwords are hashed with PBKDF2-SHA256 (100k iterations). Sessions are HttpOnly cookies that last 30 days. A username is locked for 15 minutes after 8 failed sign-ins. Every change is logged against the username that made it.
+- **Free Workers plan:** if sign-in fails with a CPU limit error (1102), add a variable `PBKDF2_ITERATIONS` = `50000`. Existing passwords keep working because each hash stores its own iteration count.
+
+### Extra lock-down (optional)
+
+If even read-only access should stay inside the company, also put it behind **Cloudflare Access** (Zero Trust → Access → Applications → Self-hosted, pointed at the worker hostname, with a policy that allows the procurement team's emails). After that, edits and imports are logged against each person's email automatically. To use `scripts/import.mjs` against a protected site, create an Access service token and set `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`.
 
 ## Local development
 

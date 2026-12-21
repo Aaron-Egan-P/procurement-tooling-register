@@ -22,6 +22,11 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
 };
 
+const ROLE_LABEL = { procurement: 'Procurement', foreman: 'Foreman', viewer: 'Read only' };
+const role = () => state.user?.role || 'viewer';
+const isProc = () => role() === 'procurement';
+const canAdd = () => role() === 'procurement' || role() === 'foreman';
+
 const state = {
   sites: [],
   statuses: [],
@@ -32,6 +37,11 @@ const state = {
   status: '',
   collapsed: {},     // `${site}|${bayKey}` -> true
   editing: null,
+  user: null,
+  needsSetup: false,
+  setupKey: false,
+  users: [],
+  editingUser: null,
   parsed: null,
   filename: null,
 };
@@ -39,7 +49,8 @@ const state = {
 // ---------------- API ----------------
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {} };
-  if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['content-type'] = 'application/json'; }
+  if (init.method !== 'GET') init.headers['content-type'] = 'application/json';
+  if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
   let res;
   try { res = await fetch(path, init); } catch (e) { throw new Error('Network error: ' + e.message); }
   const text = await res.text();
@@ -47,7 +58,10 @@ async function api(path, opts = {}) {
   try { data = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
   if (res.redirected && !data) throw new Error('Redirected to a sign-in page. Refresh the page and sign in again.');
   if (!res.ok || data === null) {
-    if (data && data.error) throw new Error(data.error);
+    if (data && data.error) {
+      if (res.status === 401 && state.user) { state.user = null; applyRole(); }
+      throw new Error(data.error);
+    }
     const snippet = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
     throw new Error(`HTTP ${res.status}${snippet ? ': ' + snippet : ''}`);
   }
@@ -158,14 +172,15 @@ async function route() {
   let m;
   state.site = (m = hash.match(/^#\/site\/(.+)$/)) ? decodeURIComponent(m[1]) : null;
   $$('.topnav a').forEach((a) => a.classList.toggle('active',
-    (a.dataset.nav === 'home' && (hash === '#/' || hash === '')) || (a.dataset.nav === 'activity' && hash === '#/activity')));
+    (a.dataset.nav === 'home' && (hash === '#/' || hash === '')) || hash === '#/' + a.dataset.nav));
   renderSiteNav();
   state.q = '';
   state.status = '';
   window.scrollTo(0, 0);
   try {
     if (state.site) return await viewSite();
-    if (hash === '#/activity') return await viewActivity();
+    if (hash === '#/activity') return isProc() ? await viewActivity() : (location.hash = '#/');
+    if (hash === '#/users') return isProc() ? await viewUsers() : (location.hash = '#/');
     return await viewHome();
   } catch (e) {
     console.error(e);
@@ -190,9 +205,12 @@ async function viewHome() {
 
   const renderCards = () => {
     if (!state.sites.length) {
-      body.innerHTML = `<div class="empty"><strong>The register is empty</strong>Import the tool register workbook to load the locations.<br>
-        <button class="btn btn-accent" id="hImport">${icon('up')}Import Excel</button></div>`;
-      $('#hImport').onclick = openImport;
+      body.innerHTML = isProc()
+        ? `<div class="empty"><strong>The register is empty</strong>Import the tool register workbook to load the locations.<br>
+          <button class="btn btn-accent" id="hImport">${icon('up')}Import Excel</button></div>`
+        : `<div class="empty"><strong>The register is empty</strong>Procurement hasn't loaded any locations yet.${state.user ? '' : `<br><button class="btn" id="hLogin">${icon('in')}Sign in</button>`}</div>`;
+      if ($('#hImport')) $('#hImport').onclick = openImport;
+      if ($('#hLogin')) $('#hLogin').onclick = () => openLogin();
       return;
     }
     body.innerHTML = `<div class="cards">${state.sites.map((s) => `
@@ -242,7 +260,7 @@ async function viewSite() {
         <h1>${esc(site)} <span class="count" id="siteCount"></span></h1>
       </div>
       <button class="btn" id="sExport">${icon('down')}Export</button>
-      <button class="btn btn-accent" id="sAdd">${icon('plus')}Add tool</button>
+      <button class="btn btn-accent need-add" id="sAdd">${icon('plus')}Add tool</button>
     </div>
     <div class="toolbar">
       <label class="search">${icon('search')}<input type="search" id="q" placeholder="Search this location…" autocomplete="off"><kbd>/</kbd></label>
@@ -286,7 +304,7 @@ function renderBays() {
   const box = $('#bays');
   if (!state.rows.length) {
     box.innerHTML = `<div class="empty"><strong>No tools at ${esc(site)} yet</strong>Add one, or import this location's sheet from the Excel register.<br>
-      <button class="btn btn-accent" data-add-bay="">${icon('plus')}Add tool</button></div>`;
+      <button class="btn btn-accent need-add" data-add-bay="">${icon('plus')}Add tool</button></div>`;
     return;
   }
   if (!rows.length) { box.innerHTML = `<div class="empty"><strong>No matches</strong>Nothing at ${esc(site)} matches that search.</div>`; return; }
@@ -304,7 +322,7 @@ function baySection(site, g, { collapsible, open = true }) {
       ${g.raw && g.raw !== g.label ? `<span class="bay-raw">${esc(g.raw)}</span>` : ''}
       <span class="bay-meta hide-xs">${g.rows.length} line${g.rows.length === 1 ? '' : 's'} · ${fmtNum(qtySum(g.rows))} items${who ? ' · ' + esc(who) : ''}</span>
       <span class="grow"></span>
-      <button class="btn btn-sm btn-ghost bay-add" data-add-bay="${esc(g.raw)}" data-add-site="${esc(site)}" title="Add a tool to ${esc(g.label)}">${icon('plus')}<span class="hide-sm">Add</span></button>
+      <button class="btn btn-sm btn-ghost bay-add need-add" data-add-bay="${esc(g.raw)}" data-add-site="${esc(site)}" title="Add a tool to ${esc(g.label)}">${icon('plus')}<span class="hide-sm">Add</span></button>
     </header>
     <div class="bay-body">
       <table class="data dense bay-table">
@@ -372,25 +390,38 @@ function logLine(l) {
 
 // ---------------- Add / edit ----------------
 function openTool(row, defaults = {}) {
+  const readOnly = row ? !isProc() : !canAdd();
+  if (!row && readOnly) { openLogin('Sign in to add tools.'); return; }
   state.editing = row || null;
   const f = $('#toolForm');
   f.reset();
   f.status.innerHTML = state.statuses.map((s) => `<option>${esc(s)}</option>`).join('');
-  const data = row || { site: state.site || '', status: 'In service', qty: 1, ...defaults };
-  for (const el of f.elements) if (el.name && el.name in data) el.value = data[el.name] ?? '';
-  $('#toolTitle').textContent = row ? 'Edit tool' : 'Add tool';
-  $('#btnDelete').hidden = !row;
+  const mySites = role() === 'foreman' && state.user.sites?.length ? state.user.sites : null;
+  let site = defaults.site || state.site || '';
+  if (mySites && !mySites.some((x) => x.toLowerCase() === site.toLowerCase())) site = mySites.length === 1 ? mySites[0] : '';
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const data = row || { status: 'In service', qty: 1, purchase_date: today, ...defaults, site };
+  for (const el of f.elements) {
+    if (el.name && el.name in data) el.value = data[el.name] ?? '';
+    if (el.name) el.disabled = readOnly;
+  }
+  $('#siteOptions').innerHTML = (mySites || state.sites.map((x) => x.site)).map((x) => `<option value="${esc(x)}">`).join('');
+  $('#toolForm').classList.toggle('readonly', readOnly);
+  $('#toolTitle').textContent = row ? (readOnly ? 'Tool details' : 'Edit tool') : 'Add tool';
+  $('#btnDelete').hidden = !row || readOnly;
+  $('#btnSave').hidden = readOnly;
+  $('#btnCancel').textContent = readOnly ? 'Close' : 'Cancel';
   $('#toolMeta').textContent = row
-    ? `#${row.id} · ${row.source === 'import' ? `imported from sheet row ${row.source_row ?? '?'}` : 'added in the app'}${row.date_raw && !row.purchase_date ? ` · original date text “${row.date_raw}”` : ''} · updated ${fmtWhen(row.updated_at)}${row.updated_by ? ' by ' + row.updated_by : ''}`
-    : '';
+    ? `${row.source === 'import' ? `Imported from sheet row ${row.source_row ?? '?'}` : 'Added in the app'}${row.date_raw && !row.purchase_date ? ` · original date text “${row.date_raw}”` : ''} · updated ${fmtWhen(row.updated_at)}${row.updated_by ? ' by ' + row.updated_by : ''}`
+    : (mySites ? `Your login can add tools to: ${mySites.join(', ')}` : '');
   const hb = $('#historyBox');
-  hb.hidden = !row; hb.open = false;
+  hb.hidden = !row || !isProc(); hb.open = false;
   $('#history').innerHTML = '';
-  if (row) api(`/api/tools/${row.id}/log`).then((log) => {
+  if (row && isProc()) api(`/api/tools/${row.id}/log`).then((log) => {
     $('#history').innerHTML = log.map(logLine).join('') || '<li class="muted">No changes since it was added.</li>';
   }).catch(() => {});
   $('#dlgTool').showModal();
-  (row ? f.description : (data.site ? f.description : f.site)).focus();
+  if (!readOnly) (row ? f.description : (data.site ? f.description : f.site)).focus();
 }
 
 async function saveTool(ev) {
@@ -399,6 +430,7 @@ async function saveTool(ev) {
   const body = {};
   for (const el of f.elements) if (el.name) body[el.name] = el.value;
   if (body.purchase_date) body.date_raw = ''; // a real date replaces the old text
+  else delete body.date_raw;
   $('#btnSave').disabled = true;
   try {
     const editing = state.editing;
@@ -439,6 +471,7 @@ async function refreshView() {
 
 // ---------------- Import ----------------
 function openImport() {
+  if (!isProc()) return;
   state.parsed = null;
   $('#fileInput').value = '';
   $('#fileLabel').textContent = 'Choose or drop the .xlsx file';
@@ -636,11 +669,12 @@ function bind() {
     if (b) showPreview(+b.dataset.preview);
   });
   $('#btnDoImport').onclick = doImport;
+  bindAuth();
 
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/') { const q = $('#q'); if (q) { e.preventDefault(); q.focus(); } }
-    if (e.key === 'n' || e.key === 'N') { e.preventDefault(); $('#btnAdd').click(); }
+    if ((e.key === 'n' || e.key === 'N') && canAdd()) { e.preventDefault(); $('#btnAdd').click(); }
   });
 }
 
@@ -649,13 +683,216 @@ async function init() {
   applyThemeButton();
   try {
     await api('/api/health');
-    const meta = await api('/api/meta');
+    const [meta, me] = await Promise.all([api('/api/meta'), api('/api/auth/me')]);
     state.statuses = meta.statuses;
+    state.user = me.user;
+    state.needsSetup = me.needs_setup;
+    state.setupKey = me.setup_key_required;
+    applyRole();
     await loadSites();
   } catch (e) {
     toast('Could not load the register: ' + e.message, true);
   }
   route();
+  if (state.needsSetup) openLogin();
+  else if (state.user?.must_change) openPassword(true);
 }
 
 init();
+
+
+// ---------------- Logins ----------------
+function applyRole() {
+  const r = role();
+  document.body.dataset.role = r;
+  const acc = $('#account');
+  if (state.user) {
+    const u = state.user;
+    acc.innerHTML = `
+      <div class="who">${icon('user')}<div><b>${esc(u.name || u.username)}</b><span class="role-tag role-${r}">${esc(ROLE_LABEL[r])}</span></div></div>
+      <button class="rail-btn" id="btnPw">${icon('key')}<span>Change password</span></button>
+      <button class="rail-btn" id="btnLogout">${icon('out')}<span>Sign out</span></button>`;
+    $('#btnPw').onclick = () => openPassword(false);
+    $('#btnLogout').onclick = logout;
+  } else {
+    acc.innerHTML = `
+      <div class="who viewer">${icon('eye')}<div><b>Read only</b><span>Sign in to add or edit</span></div></div>
+      <button class="rail-btn" id="btnSignIn">${icon('in')}<span>Sign in</span></button>`;
+    $('#btnSignIn').onclick = () => openLogin();
+  }
+}
+
+function openLogin(reason) {
+  const f = $('#loginForm');
+  f.reset();
+  const setup = state.needsSetup;
+  f.classList.toggle('setup', setup);
+  f.classList.toggle('needs-key', setup && state.setupKey);
+  f.name.required = false;
+  f.setup_key.required = setup && state.setupKey;
+  f.password.autocomplete = setup ? 'new-password' : 'current-password';
+  $('#loginTitle').textContent = setup ? 'Create the first procurement login' : 'Sign in';
+  $('#loginHint').textContent = setup
+    ? 'No logins exist yet. This account gets full procurement access, and you can add foremen and other procurement staff from the Users page.'
+    : (reason || 'Procurement and foremen sign in to add or change tools. Anyone can view the register without signing in.');
+  $('#btnLogin span').textContent = setup ? 'Create login' : 'Sign in';
+  $('#loginError').hidden = true;
+  $('#dlgLogin').showModal();
+  (setup ? f.name : f.username).focus();
+}
+
+async function submitLogin(ev) {
+  ev.preventDefault();
+  const f = $('#loginForm');
+  const body = { username: f.username.value, password: f.password.value, name: f.name.value, setup_key: f.setup_key.value };
+  const err = $('#loginError');
+  err.hidden = true;
+  $('#btnLogin').disabled = true;
+  try {
+    const r = await api(state.needsSetup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body });
+    state.user = r.user;
+    state.needsSetup = false;
+    $('#dlgLogin').close();
+    applyRole();
+    toast(`Signed in as ${r.user.name || r.user.username}`);
+    route();
+    if (r.user.must_change) openPassword(true);
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  } finally { $('#btnLogin').disabled = false; }
+}
+
+async function logout() {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+  state.user = null;
+  applyRole();
+  toast('Signed out');
+  if (location.hash === '#/activity' || location.hash === '#/users') location.hash = '#/';
+  else route();
+}
+
+function openPassword(forced) {
+  const f = $('#passwordForm');
+  f.reset();
+  $('#pwHint').textContent = forced ? 'You signed in with a temporary password. Choose your own password to continue.' : '';
+  $('#pwHint').hidden = !forced;
+  $('#pwError').hidden = true;
+  $('#dlgPassword').showModal();
+  f.current.focus();
+}
+
+async function submitPassword(ev) {
+  ev.preventDefault();
+  const f = $('#passwordForm');
+  const err = $('#pwError');
+  err.hidden = true;
+  if (f.password.value !== f.password2.value) { err.textContent = "The new passwords don't match"; err.hidden = false; return; }
+  try {
+    await api('/api/auth/password', { method: 'POST', body: { current: f.current.value, password: f.password.value } });
+    if (state.user) state.user.must_change = false;
+    $('#dlgPassword').close();
+    toast('Password changed');
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+}
+
+// ---------------- Users (procurement) ----------------
+async function viewUsers() {
+  app.innerHTML = `<div class="page-head"><div class="grow"><h1>Users</h1></div></div><div class="loading">Loading…</div>`;
+  state.users = await api('/api/users');
+  const u = state.users;
+  app.innerHTML = `
+    <div class="page-head">
+      <div class="grow"><h1>Users <span class="count">${u.filter((x) => x.active).length} active</span></h1></div>
+      <button class="btn btn-accent" id="uAdd">${icon('plus')}Add user</button>
+    </div>
+    <p class="muted page-note">Procurement has full access. Foremen can add tools only, and can be limited to certain locations. Anyone who isn't signed in can view the register but not change it.</p>
+    <div class="list"><table class="data">
+      <thead><tr><th>Name</th><th>Username</th><th>Access</th><th class="hide-md">Locations</th><th class="hide-sm">Last sign-in</th><th></th></tr></thead>
+      <tbody>${u.map((x) => `<tr class="clickable ${x.active ? '' : 'inactive'}" data-user="${x.id}">
+        <td><strong>${esc(x.name || x.username)}</strong>${x.id === state.user.id ? ' <span class="muted">(you)</span>' : ''}</td>
+        <td class="mono">${esc(x.username)}</td>
+        <td><span class="role-tag role-${x.role}">${esc(ROLE_LABEL[x.role] || x.role)}</span>${x.active ? '' : ' <span class="muted">disabled</span>'}${x.must_change && x.active ? ' <span class="muted">· temp password</span>' : ''}</td>
+        <td class="hide-md">${x.role === 'foreman' ? (x.sites?.length ? esc(x.sites.join(', ')) : '<span class="muted">Any</span>') : '<span class="muted">All</span>'}</td>
+        <td class="hide-sm muted">${x.last_login ? esc(fmtWhen(x.last_login)) : 'Never'}</td>
+        <td class="right"><span class="muted">Edit</span></td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+  $('#uAdd').onclick = () => openUser(null);
+  $$('tr[data-user]').forEach((tr) => tr.addEventListener('click', () => openUser(state.users.find((x) => x.id === +tr.dataset.user))));
+}
+
+function openUser(u) {
+  state.editingUser = u || null;
+  const f = $('#userForm');
+  f.reset();
+  f.classList.toggle('editing', !!u);
+  $('#userTitle').textContent = u ? `Edit ${u.name || u.username}` : 'Add user';
+  f.name.value = u?.name || '';
+  f.username.value = u?.username || '';
+  f.username.disabled = !!u;
+  $$('input[name=role]', f).forEach((r) => (r.checked = r.value === (u?.role || 'foreman')));
+  f.active.checked = u ? u.active : true;
+  f.password.required = !u;
+  f.password.placeholder = u ? 'Leave blank to keep their password' : "They'll be asked to change it";
+  $('#userPwLabel').textContent = u ? 'Reset password (optional)' : 'Temporary password *';
+  const chosen = new Set((u?.sites || []).map((x) => x.toLowerCase()));
+  const names = [...new Set([...state.sites.map((x) => x.site), ...(u?.sites || [])])].sort();
+  $('#userSites').innerHTML = names.map((n) => `<label><input type="checkbox" value="${esc(n)}" ${chosen.has(n.toLowerCase()) ? 'checked' : ''}> ${esc(n)}</label>`).join('')
+    || '<span class="muted">No locations yet. Import the register first, or leave as any.</span>';
+  $('#btnUserDelete').hidden = !u || u.id === state.user.id;
+  $('#userError').hidden = true;
+  syncRolePick();
+  $('#dlgUser').showModal();
+  (u ? f.name : f.name).focus();
+}
+
+function syncRolePick() {
+  const f = $('#userForm');
+  f.classList.toggle('is-foreman', $('input[name=role]:checked', f)?.value === 'foreman');
+}
+
+async function submitUser(ev) {
+  ev.preventDefault();
+  const f = $('#userForm');
+  const u = state.editingUser;
+  const body = {
+    name: f.name.value,
+    role: $('input[name=role]:checked', f).value,
+    sites: $$('#userSites input:checked').map((c) => c.value),
+  };
+  if (!u) { body.username = f.username.value; body.password = f.password.value; }
+  else {
+    body.active = f.active.checked;
+    if (f.password.value) body.password = f.password.value;
+  }
+  const err = $('#userError');
+  err.hidden = true;
+  try {
+    if (u) await api(`/api/users/${u.id}`, { method: 'PUT', body });
+    else await api('/api/users', { method: 'POST', body });
+    $('#dlgUser').close();
+    toast(u ? 'User saved' : `Login created for ${body.username}`);
+    if (u && u.id === state.user.id) { const me = await api('/api/auth/me'); state.user = me.user; applyRole(); }
+    viewUsers();
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+}
+
+async function deleteUser() {
+  const u = state.editingUser;
+  if (!u || !confirm(`Delete the login for ${u.name || u.username}?\n\nTheir past changes stay in the activity log. To block them temporarily, untick "Account active" instead.`)) return;
+  try {
+    await api(`/api/users/${u.id}`, { method: 'DELETE' });
+    $('#dlgUser').close();
+    toast('User deleted');
+    viewUsers();
+  } catch (e) { $('#userError').textContent = e.message; $('#userError').hidden = false; }
+}
+
+function bindAuth() {
+  $('#loginForm').addEventListener('submit', submitLogin);
+  $('#passwordForm').addEventListener('submit', submitPassword);
+  $('#userForm').addEventListener('submit', submitUser);
+  $('#userForm').addEventListener('change', (e) => { if (e.target.name === 'role') syncRolePick(); });
+  $('#btnUserDelete').onclick = deleteUser;
+}

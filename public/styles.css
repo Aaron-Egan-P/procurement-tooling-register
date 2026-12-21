@@ -64,6 +64,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bench); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
@@ -133,7 +134,7 @@ h2 { font-family: var(--cond); font-weight: 600; font-size: 21px; margin: 0; }
 .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; background: transparent; cursor: pointer; color: var(--slate); border-radius: var(--r-sm); }
 .icon-btn:hover { background: var(--bench-2); color: var(--ink); }
 
-input[type=text], input[type=number], input[type=date], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea {
   width: 100%; height: 38px; padding: 0 11px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); }
 textarea { height: auto; padding: 9px 11px; line-height: 1.5; resize: vertical; }
 select { appearance: none; padding-right: 32px; cursor: pointer;
@@ -316,3 +317,52 @@ dialog .actions { display: flex; align-items: center; gap: 8px; margin-top: 4px;
 }
 @media (max-width: 480px) { .hide-xs { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ================= Roles & logins ================= */
+body[data-role=viewer] .need-add, body[data-role=viewer] .need-proc, body[data-role=foreman] .need-proc { display: none !important; }
+
+.account { display: grid; gap: 1px; margin-bottom: 4px; }
+.who { display: flex; align-items: center; gap: 10px; padding: 6px 10px 8px; color: #fff; }
+.who .ic { color: var(--orange); width: 20px; height: 20px; }
+.who b { display: block; font-weight: 600; line-height: 1.2; }
+.who span { font-size: 12px; color: #8995a1; }
+.who.viewer .ic { color: #8995a1; }
+.role-tag { display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 3px; }
+.who .role-tag { margin-top: 3px; }
+.role-procurement { background: var(--orange-wash); color: var(--orange-ink); }
+.role-foreman { background: var(--blue-wash); color: var(--blue); }
+.role-viewer { background: var(--grey-wash); color: var(--slate); }
+.rail .role-procurement { background: rgba(242,101,34,.18); color: #ff9a66; }
+.rail .role-foreman { background: rgba(127,176,255,.16); color: #9cc2ff; }
+
+dialog.dlg-narrow { width: min(440px, 94vw); }
+.form-error { margin: 0; padding: 9px 12px; border-radius: var(--r-sm); background: var(--red-wash); color: var(--red); font-size: 14px; font-weight: 500; }
+.setup-only, .foreman-only, .edit-only { display: none !important; }
+#loginForm.setup .setup-only { display: block !important; }
+#loginForm.setup:not(.needs-key) .setup-key { display: none !important; }
+#userForm.is-foreman .foreman-only { display: block !important; }
+#userForm.editing .edit-only { display: inline-flex !important; }
+.field-label { display: block; font-size: 13px; font-weight: 600; color: var(--slate); margin-bottom: 6px; }
+.field-label .muted { font-weight: 400; }
+.role-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.role-pick label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); cursor: pointer; font-size: 13px; color: var(--slate); }
+.role-pick label:has(input:checked) { border-color: var(--orange); background: var(--orange-wash); }
+.role-pick input { margin-top: 2px; flex: none; }
+.role-pick b { display: block; font-size: 15px; color: var(--ink); }
+.site-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 180px; overflow: auto; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-md); }
+.site-pick label { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+.switch { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; font-size: 14px; cursor: pointer; }
+.page-note { margin: -8px 0 16px; max-width: 80ch; font-size: 14px; }
+table.data tr.inactive td { color: var(--slate); }
+table.data tr.inactive strong { text-decoration: line-through; }
+#toolForm.readonly input:disabled, #toolForm.readonly select:disabled, #toolForm.readonly textarea:disabled {
+  background: var(--paper-2); border-color: var(--rule-soft); color: var(--ink); opacity: 1; cursor: default; -webkit-text-fill-color: var(--ink); }
+#toolForm.readonly input[type=date]::-webkit-calendar-picker-indicator { display: none; }
+#toolForm.readonly ::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
+#toolForm.readonly select { background-image: none; }
+@media (max-width: 820px) {
+  /* bottom bar: locations, sign in/out, theme, add. Admin pages are desktop-only. */
+  .account { display: contents; }
+  .who, #btnPw, #btnImport, .topnav a[data-nav=activity], .topnav a[data-nav=users] { display: none !important; }
+  .role-pick { grid-template-columns: 1fr; }
+}

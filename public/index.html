@@ -34,6 +34,12 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6.1M17.6 14a6 6 0 0 1 3.6 5.5"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 17l5-5-5-5M20 12H8M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   </svg>
 
@@ -43,21 +49,23 @@
         <img src="/img/henco.png" alt="HenCo Group">
         <span>Tooling Register</span>
       </a>
-      <button class="btn btn-accent rail-new" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg><span>Add tool</span></button>
+      <button class="btn btn-accent rail-new need-add" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg><span>Add tool</span></button>
 
       <nav class="topnav" aria-label="Main">
         <a href="#/" data-nav="home"><svg class="ic"><use href="#i-grid"/></svg><span>All locations</span></a>
-        <a href="#/activity" data-nav="activity"><svg class="ic"><use href="#i-clock"/></svg><span>Activity</span></a>
+        <a href="#/activity" data-nav="activity" class="need-proc"><svg class="ic"><use href="#i-clock"/></svg><span>Activity</span></a>
+        <a href="#/users" data-nav="users" class="need-proc"><svg class="ic"><use href="#i-users"/></svg><span>Users</span></a>
       </nav>
 
       <div class="rail-label">Locations</div>
       <nav class="sitenav" id="siteNav" aria-label="Locations"></nav>
 
       <div class="rail-foot">
-        <button class="rail-btn" id="btnImport"><svg class="ic"><use href="#i-up"/></svg><span>Import Excel</span></button>
+        <div id="account" class="account"></div>
+        <button class="rail-btn need-proc" id="btnImport"><svg class="ic"><use href="#i-up"/></svg><span>Import Excel</span></button>
         <button class="rail-btn" id="btnTheme"><svg class="ic"><use href="#i-moon"/></svg><span>Dark mode</span></button>
         <dl class="keys">
-          <div><dt><kbd>N</kbd></dt><dd>Add tool</dd></div>
+          <div class="need-add"><dt><kbd>N</kbd></dt><dd>Add tool</dd></div>
           <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
         </dl>
       </div>
@@ -104,7 +112,7 @@
       <div class="actions">
         <button type="button" id="btnDelete" class="btn btn-danger btn-ghost"><svg class="ic"><use href="#i-trash"/></svg>Delete</button>
         <span class="grow"></span>
-        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="button" class="btn" data-close id="btnCancel">Cancel</button>
         <button type="submit" class="btn btn-accent" id="btnSave"><svg class="ic"><use href="#i-check"/></svg>Save</button>
       </div>
     </form>
@@ -144,6 +152,81 @@
         <button type="button" class="btn btn-accent" id="btnDoImport" disabled>Import</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Sign in / first-time setup -->
+  <dialog id="dlgLogin" class="dlg-narrow">
+    <form id="loginForm" method="dialog">
+      <div class="dlg-title">
+        <h2 id="loginTitle">Sign in</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <p class="hint" id="loginHint">Procurement and foremen sign in to add or change tools. Anyone can view the register without signing in.</p>
+      <label class="field setup-only"><span>Your name</span><input type="text" name="name" autocomplete="name"></label>
+      <label class="field"><span>Username</span><input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
+      <label class="field setup-only setup-key"><span>Setup key</span><input type="password" name="setup_key" autocomplete="off"></label>
+      <p class="form-error" id="loginError" hidden></p>
+      <div class="actions">
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-accent" id="btnLogin"><svg class="ic"><use href="#i-in"/></svg><span>Sign in</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Change own password -->
+  <dialog id="dlgPassword" class="dlg-narrow">
+    <form id="passwordForm" method="dialog">
+      <div class="dlg-title">
+        <h2>Change password</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <p class="hint" id="pwHint"></p>
+      <label class="field"><span>Current password</span><input type="password" name="current" autocomplete="current-password" required></label>
+      <label class="field"><span>New password (8+ characters)</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="field"><span>New password again</span><input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+      <p class="form-error" id="pwError" hidden></p>
+      <div class="actions">
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-accent"><svg class="ic"><use href="#i-check"/></svg>Save password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add / edit user -->
+  <dialog id="dlgUser">
+    <form id="userForm" method="dialog">
+      <div class="dlg-title">
+        <h2 id="userTitle">Add user</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="row">
+        <label class="field"><span>Name</span><input type="text" name="name" placeholder="e.g. Frank Ellis"></label>
+        <label class="field"><span>Username *</span><input type="text" name="username" autocapitalize="none" spellcheck="false" placeholder="e.g. frank.e" required></label>
+      </div>
+      <div class="field">
+        <span class="field-label">Access</span>
+        <div class="role-pick">
+          <label><input type="radio" name="role" value="procurement"><span><b>Procurement</b>Full access: add, edit, delete, import, manage users</span></label>
+          <label><input type="radio" name="role" value="foreman" checked><span><b>Foreman</b>Can add tools only</span></label>
+        </div>
+      </div>
+      <div class="field foreman-only">
+        <span class="field-label">Locations this foreman can add to <span class="muted">(none ticked = any location)</span></span>
+        <div class="site-pick" id="userSites"></div>
+      </div>
+      <label class="field"><span id="userPwLabel">Temporary password *</span><input type="text" name="password" autocomplete="off" spellcheck="false" placeholder="They'll be asked to change it"></label>
+      <label class="switch edit-only"><input type="checkbox" name="active"> Account active</label>
+      <p class="form-error" id="userError" hidden></p>
+      <div class="actions">
+        <button type="button" id="btnUserDelete" class="btn btn-danger btn-ghost edit-only"><svg class="ic"><use href="#i-trash"/></svg>Delete</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-accent"><svg class="ic"><use href="#i-check"/></svg>Save</button>
+      </div>
+    </form>
   </dialog>
 
   <datalist id="siteOptions"></datalist>
