@@ -1,0 +1,159 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ToolService Tools
+@inject CurrentUser Current
+@inject RegisterEvents Events
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<IconSprite />
+<div class="shell">
+    <aside class="rail">
+        <a class="brand" href="" aria-label="Tooling Register home">
+            <img src="img/henco.png" alt="HenCo Group" />
+            <span>Tooling Register</span>
+        </a>
+        @if (_me.CanAdd)
+        {
+            <button type="button" class="btn btn-accent rail-new" id="btnAdd" @onclick="OpenAdd"><Icon Name="plus" /><span>Add tool</span></button>
+        }
+
+        <nav class="topnav" aria-label="Main">
+            <NavLink href="" Match="NavLinkMatch.All" data-nav="home"><Icon Name="grid" /><span>All locations</span></NavLink>
+            @if (_me.IsProcurement)
+            {
+                <NavLink href="activity" data-nav="activity"><Icon Name="clock" /><span>Activity</span></NavLink>
+                <NavLink href="users" data-nav="users"><Icon Name="users" /><span>Users</span></NavLink>
+            }
+        </nav>
+
+        <div class="rail-label">Locations</div>
+        <nav class="sitenav" aria-label="Locations">
+            @foreach (var s in _sites)
+            {
+                <a href="@SiteUrl(s.Site)" class="@(s.Site == CurrentSite ? "active" : "")"><span>@s.Site</span><span class="badge">@s.Count</span></a>
+            }
+            @if (_sites.Count == 0)
+            {
+                <p class="rail-empty">No locations yet. Import the Excel register to start.</p>
+            }
+        </nav>
+
+        <div class="rail-foot">
+            <div class="account">
+                @if (_me.SignedIn)
+                {
+                    <div class="who"><Icon Name="user" /><div><b>@_me.DisplayName</b><span class="role-tag role-@_me.Role">@Roles.Label(_me.Role)</span></div></div>
+                    <a class="rail-btn" id="btnPw" href="account/password" data-enhance-nav="false"><Icon Name="key" /><span>Change password</span></a>
+                    <form method="post" action="account/logout">
+                        <AntiforgeryToken />
+                        <button type="submit" class="rail-btn" id="btnLogout"><Icon Name="out" /><span>Sign out</span></button>
+                    </form>
+                }
+                else
+                {
+                    <div class="who viewer"><Icon Name="eye" /><div><b>Read only</b><span>Sign in to add or edit</span></div></div>
+                    <a class="rail-btn" id="btnSignIn" href="@LoginUrl" data-enhance-nav="false"><Icon Name="in" /><span>Sign in</span></a>
+                }
+            </div>
+            @if (_me.IsProcurement)
+            {
+                <button type="button" class="rail-btn" id="btnImport" @onclick="() => _importOpen = true"><Icon Name="up" /><span>Import Excel</span></button>
+            }
+            <button type="button" class="rail-btn" id="btnTheme" @onclick="ToggleTheme"><Icon Name="@(_dark ? "sun" : "moon")" /><span>@(_dark ? "Light mode" : "Dark mode")</span></button>
+            <dl class="keys">
+                @if (_me.CanAdd) { <div><dt><kbd>N</kbd></dt><dd>Add tool</dd></div> }
+                <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
+            </dl>
+        </div>
+    </aside>
+    <main id="app">
+        <CascadingValue Value="this" IsFixed="true">@Body</CascadingValue>
+    </main>
+</div>
+
+@if (_addOpen)
+{
+    <ToolDialog Tool="null" Defaults="_addDefaults" Sites="_sites.Select(s => s.Site).ToList()" Closed="AddClosed" />
+}
+@if (_importOpen)
+{
+    <ImportDialog Sites="_sites" Closed="ImportClosed" />
+}
+<Toast />
+
+@code {
+    Actor _me = Actor.Anonymous;
+    List<SiteSummary> _sites = [];
+    bool _addOpen, _importOpen, _dark;
+    ToolInput? _addDefaults;
+
+    public Actor Me => _me;
+    public IReadOnlyList<SiteSummary> Sites => _sites;
+
+    /// <summary>Location shown by the current page, if any.</summary>
+    string? CurrentSite
+    {
+        get
+        {
+            var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+            return path.StartsWith("site/") ? Uri.UnescapeDataString(path[5..]) : null;
+        }
+    }
+
+    string LoginUrl => "account/login?returnUrl=" + Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));
+
+    public static string SiteUrl(string site) => "site/" + Uri.EscapeDataString(site);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await Current.GetAsync();
+        Events.Changed += OnChanged;
+        Nav.LocationChanged += OnLocation;
+        await LoadSites();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        var dark = await JS.InvokeAsync<string>("tr.theme") == "dark";
+        if (dark != _dark) { _dark = dark; StateHasChanged(); }
+    }
+
+    async Task LoadSites() => _sites = await Tools.ListSitesAsync();
+
+    void OnChanged() => _ = InvokeAsync(async () => { await LoadSites(); StateHasChanged(); });
+    void OnLocation(object? s, LocationChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    async Task ToggleTheme() => _dark = await JS.InvokeAsync<string>("tr.toggleTheme") == "dark";
+
+    /// <summary>Opens "Add tool", optionally prefilled (a bay's Add button passes the location and bay).</summary>
+    public void OpenAdd(ToolInput? defaults)
+    {
+        _addDefaults = defaults ?? new ToolInput { Site = CurrentSite ?? "" };
+        _addOpen = true;
+        StateHasChanged();
+    }
+    void OpenAdd() => OpenAdd(null);
+
+    void AddClosed(Tool? saved)
+    {
+        _addOpen = false;
+        if (saved is null) return;
+        Events.RaiseChanged();
+        if (saved.Site != CurrentSite) Nav.NavigateTo(SiteUrl(saved.Site));
+    }
+
+    void ImportClosed(string? goToSite)
+    {
+        _importOpen = false;
+        Events.RaiseChanged();
+        if (goToSite is not null && CurrentSite is null) Nav.NavigateTo(SiteUrl(goToSite));
+    }
+
+    public void Dispose()
+    {
+        Events.Changed -= OnChanged;
+        Nav.LocationChanged -= OnLocation;
+    }
+}

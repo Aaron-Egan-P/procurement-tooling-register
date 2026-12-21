@@ -1,0 +1,87 @@
+@* "Check the serial number" step before a tool is saved. Shows the serial one character per box, highlights
+   letters that look like digits, warns if the serial is already in the register, and asks when there's no serial. *@
+@inject ToolService Tools
+@inject IJSRuntime JS
+
+<div class="modal-backdrop top" @onclick="() => Done(false)">
+    <div class="modal narrow" role="alertdialog" aria-modal="true" aria-labelledby="serial-title" @onclick:stopPropagation @onkeydown="Key">
+        <div class="dlg-pad">
+            <div class="dlg-title"><h2 id="serial-title">@(_missing ? "No serial number?" : "Check the serial number")</h2></div>
+            <p class="hint">
+                <b>@(string.IsNullOrWhiteSpace(Input.Description) ? "This tool" : Input.Description)</b>@if (!string.IsNullOrWhiteSpace(Input.Site)) {<text> · @Input.Site</text>}@if (!string.IsNullOrWhiteSpace(Input.Bay)) {<text> · @Bays.Info(Input.Bay).Label</text>}
+            </p>
+            <div class="serial-show">
+                @if (_missing)
+                {
+                    <span class="serial-none">@(string.IsNullOrWhiteSpace(Input.Serial) ? "No serial entered" : Input.Serial)</span>
+                }
+                else
+                {
+                    @foreach (var c in _serial)
+                    {
+                        if (c == ' ') { <span class="sc sp"></span> }
+                        else { <span class="sc @(Serials.IsLookalike(c) ? "tricky" : "")">@c</span> }
+                    }
+                }
+            </div>
+            <p class="serial-tip">
+                @if (_missing)
+                {
+                    <text>Most power tools, batteries and chargers have a serial or engraved code on the label. Only carry on if this tool really doesn't have one.</text>
+                }
+                else if (_serial.Any(Serials.IsLookalike))
+                {
+                    <text>Compare it with the label on the tool, character by character. The <b>highlighted letters</b> look like numbers (O/0, I/1, L/1, S/5, B/8, Z/2). Make sure they really are letters on the label.</text>
+                }
+                else
+                {
+                    <text>Compare it with the label on the tool, character by character.</text>
+                }
+            </p>
+            @if (_matches.Count > 0)
+            {
+                <div class="form-error serial-warn">
+                    <b>This serial is already in the register:</b>
+                    <ul>
+                        @foreach (var m in _matches.Take(5))
+                        {
+                            <li>@m.Description · @m.Site@(string.IsNullOrEmpty(m.Bay) ? "" : " · " + Bays.Info(m.Bay).Label)</li>
+                        }
+                    </ul>
+                    Check you aren't adding the same tool twice.
+                </div>
+            }
+            <div class="actions">
+                <button type="button" class="btn" id="serialFix" @onclick="() => Done(false)">@(_missing ? "Go back and add it" : "Go back and fix")</button>
+                <span class="grow"></span>
+                <button type="button" class="btn btn-accent" id="serialOk" @onclick="() => Done(true)"><Icon Name="check" />@(_missing ? "Correct, it has no serial" : "Yes, it's correct")</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ToolInput Input { get; set; } = new();
+    /// <summary>The tool being edited, so it isn't reported as its own duplicate.</summary>
+    [Parameter] public int? ExcludeId { get; set; }
+    /// <summary>true = carry on and save; false = go back to the form.</summary>
+    [Parameter, EditorRequired] public EventCallback<bool> Closed { get; set; }
+
+    string _serial = "";
+    bool _missing;
+    List<Tool> _matches = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _serial = (Input.Serial ?? "").Trim();
+        _missing = Serials.IsMissing(_serial);
+        if (!_missing) _matches = await Tools.FindBySerialAsync(_serial, ExcludeId);
+    }
+
+    // default to going back, so pressing Enter doesn't skip the check
+    protected override Task OnAfterRenderAsync(bool first) => first ? JS.InvokeVoidAsync("tr.focus", "#serialFix").AsTask() : Task.CompletedTask;
+
+    Task Key(KeyboardEventArgs e) => e.Key == "Escape" ? Done(false) : Task.CompletedTask;
+
+    Task Done(bool ok) => Closed.InvokeAsync(ok);
+}

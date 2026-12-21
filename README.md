@@ -1,5 +1,7 @@
 # Procurement Tooling Register
 
+> **This branch (`blazor-port`) also contains a .NET 8 / Blazor Server / PostgreSQL version of the app in [`blazor/`](blazor/README.md)**, for folding into the other HenCo web apps. The Cloudflare version below is still the live one.
+
 Web replacement for `Tool_Register_2022.xlsx`. It runs on a Cloudflare Worker with a D1 database. Each sheet in the workbook becomes a **site**, and the whole workbook can be uploaded again at any time.
 
 - `public/` holds the frontend (plain HTML/JS, no build step). SheetJS is vendored in `public/vendor/`; Barlow fonts (OFL) are in `public/fonts/`.

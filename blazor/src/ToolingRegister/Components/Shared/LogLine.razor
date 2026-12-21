@@ -1,0 +1,55 @@
+@using System.Text.Json
+@* One entry in a change history list. *@
+
+<li>
+    <span class="act act-@Log.Action">@Log.Action</span>
+    <div>
+        <div>
+            @if (Log.Action == "update")
+            {
+                @if (!string.IsNullOrEmpty(Description)) { <strong class="chg">@Description</strong> }
+                @foreach (var (field, before, after) in Changes())
+                {
+                    <span class="chg"><b>@field</b> @before → @after</span>
+                }
+            }
+            else
+            {
+                @(Description ?? SnapshotDescription())
+            }
+        </div>
+        <span class="sub">@Format.When(Log.At)@(Log.Site is null ? "" : " · " + Log.Site)@(Log.ByUser is null ? "" : " · " + Log.ByUser)</span>
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public ToolLog Log { get; set; } = new();
+    /// <summary>Current description of the tool (shown with updates on the Activity page).</summary>
+    [Parameter] public string? Description { get; set; }
+
+    static readonly Dictionary<string, string> Labels = new()
+    {
+        ["purchase_date"] = "date", ["date_raw"] = "date text", ["order_no"] = "order #", ["assigned_to"] = "assigned to", ["site"] = "location",
+    };
+
+    IEnumerable<(string, string, string)> Changes()
+    {
+        Dictionary<string, JsonElement[]>? c = null;
+        try { c = JsonSerializer.Deserialize<Dictionary<string, JsonElement[]>>(Log.Changes ?? "{}"); } catch (JsonException) { }
+        foreach (var (k, v) in c ?? new())
+            yield return (Labels.GetValueOrDefault(k, k), Text(v.ElementAtOrDefault(0)), Text(v.ElementAtOrDefault(1)));
+    }
+
+    string? SnapshotDescription()
+    {
+        try { return JsonDocument.Parse(Log.Changes ?? "{}").RootElement.TryGetProperty("description", out var d) ? d.GetString() : null; }
+        catch (JsonException) { return null; }
+    }
+
+    static string Text(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => "—",
+        JsonValueKind.String => e.GetString() ?? "—",
+        _ => e.ToString(),
+    };
+}

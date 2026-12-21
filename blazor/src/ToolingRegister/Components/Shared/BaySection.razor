@@ -1,0 +1,80 @@
+@* One bay on a location page: header (name, counts, who it's assigned to, Add) and the table of tools. *@
+
+<section class="bay @(Open ? "" : "closed")" id="@AnchorId(Bay)">
+    <header class="bay-head" data-toggle="@(Collapsible ? "" : null)" @onclick="Toggle">
+        @if (Collapsible) { <span class="chev"><Icon Name="chev" /></span> }
+        <h2>@Bay.Label</h2>
+        @if (Bay.Raw.Length > 0 && Bay.Raw != Bay.Label) { <span class="bay-raw">@Bay.Raw</span> }
+        <span class="bay-meta hide-xs">@Format.Plural(Rows.Count, "line") · @Format.Number(Rows.Sum(r => r.Qty ?? 0)) items@(Who.Length > 0 ? " · " + Who : "")</span>
+        <span class="grow"></span>
+        @if (CanAdd)
+        {
+            <button type="button" class="btn btn-sm btn-ghost bay-add" title="Add a tool to @Bay.Label" @onclick="Add" @onclick:stopPropagation>
+                <Icon Name="plus" /><span class="hide-sm">Add</span>
+            </button>
+        }
+    </header>
+    @if (Open)
+    {
+        <div class="bay-body">
+            <table class="data dense bay-table">
+                <colgroup>
+                    <col class="c-date hide-sm" /><col class="c-qty" /><col class="c-desc" /><col class="c-who hide-md" /><col class="c-order hide-md" />
+                    <col class="c-vendor hide-lg" /><col class="c-serial hide-sm" /><col class="c-status" />
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th class="hide-sm">Date</th><th class="num c-qty">Qty</th><th>Description</th><th class="hide-md">Assigned to</th>
+                        <th class="hide-md">Order / docket</th><th class="hide-lg">Vendor</th><th class="hide-sm">Serial / code</th><th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Rows)
+                    {
+                        var row = r;
+                        <tr class="clickable" @onclick="() => RowClicked.InvokeAsync(row)">
+                            <td class="nowrap muted hide-sm">@Format.ToolDate(row.PurchaseDate, row.DateRaw)</td>
+                            <td class="num c-qty">@Format.Number(row.Qty)</td>
+                            <td class="desc">
+                                <strong>@row.Description</strong>@if (!string.IsNullOrEmpty(row.Section)) {<span class="tag">@row.Section</span>}
+                                @if (!string.IsNullOrEmpty(row.Notes)) { <span class="sub">@row.Notes</span> }
+                                <span class="sub show-md">@string.Join(" · ", new[] { row.AssignedTo, row.OrderNo }.Where(x => !string.IsNullOrEmpty(x)))</span>
+                                <span class="sub show-sm">@string.Join(" · ", new[] { Format.ToolDate(row.PurchaseDate, row.DateRaw), row.Serial }.Where(x => !string.IsNullOrEmpty(x)))</span>
+                            </td>
+                            <td class="hide-md">@row.AssignedTo</td>
+                            <td class="hide-md">@row.OrderNo@if (!string.IsNullOrEmpty(row.Docket)) {<span class="sub">@row.Docket</span>}</td>
+                            <td class="hide-lg">@row.Vendor</td>
+                            <td class="hide-sm mono">@row.Serial</td>
+                            <td><span class="status @ToolStatuses.CssClass(row.Status)">@row.Status</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BayInfo Bay { get; set; } = default!;
+    [Parameter, EditorRequired] public List<Tool> Rows { get; set; } = [];
+    [Parameter] public bool Collapsible { get; set; } = true;
+    [Parameter] public bool Open { get; set; } = true;
+    [Parameter] public bool CanAdd { get; set; }
+    [Parameter] public EventCallback<BayInfo> Toggled { get; set; }
+    [Parameter] public EventCallback<BayInfo> AddClicked { get; set; }
+    [Parameter] public EventCallback<Tool> RowClicked { get; set; }
+
+    public static string AnchorId(BayInfo b) => "bay-" + Uri.EscapeDataString(b.Key);
+
+    string Who
+    {
+        get
+        {
+            var people = Rows.Select(r => r.AssignedTo).Where(p => !string.IsNullOrEmpty(p)).Distinct().ToList();
+            return people.Count == 0 ? "" : string.Join(", ", people.Take(3)) + (people.Count > 3 ? $" +{people.Count - 3}" : "");
+        }
+    }
+
+    Task Toggle() => Collapsible ? Toggled.InvokeAsync(Bay) : Task.CompletedTask;
+    Task Add() => AddClicked.InvokeAsync(Bay);
+}

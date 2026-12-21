@@ -1,0 +1,57 @@
+@page "/activity"
+@inject ToolService Tools
+@inject ImportService Importer
+
+<PageTitle>Activity · Tooling Register</PageTitle>
+
+<div class="page-head"><div class="grow"><h1>Activity</h1></div></div>
+
+@if (!Me.IsProcurement)
+{
+    <div class="empty"><strong>Procurement only</strong>Sign in with a procurement login to see the activity log.</div>
+}
+else if (_log is null || _imports is null)
+{
+    <p class="loading">Loading…</p>
+}
+else
+{
+    <h2 class="section-h">Recent changes</h2>
+    <div class="list">
+        <ul class="history big">
+            @foreach (var e in _log) { <LogLine Log="e.Log" Description="@e.Description" /> }
+            @if (_log.Count == 0) { <li class="muted">No changes yet.</li> }
+        </ul>
+    </div>
+    <h2 class="section-h">Imports</h2>
+    <div class="list">
+        <table class="data dense">
+            <thead><tr><th>When</th><th>File</th><th>Sheet → location</th><th>Mode</th><th class="num">Added</th><th class="num">Skipped</th><th class="num">Removed</th><th class="hide-sm">By</th></tr></thead>
+            <tbody>
+                @foreach (var i in _imports)
+                {
+                    <tr>
+                        <td class="nowrap">@Format.When(i.CreatedAt)</td><td>@i.Filename</td>
+                        <td>@i.Sheet → <a href="@MainLayout.SiteUrl(i.Site)">@i.Site</a></td><td>@i.Mode</td>
+                        <td class="num">@i.Inserted</td><td class="num">@i.Skipped</td><td class="num">@i.Deleted</td><td class="hide-sm">@i.CreatedBy</td>
+                    </tr>
+                }
+                @if (_imports.Count == 0) { <tr><td colspan="8" class="muted">No imports yet.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public MainLayout Layout { get; set; } = default!;
+    Actor Me => Layout.Me;
+    List<ToolService.LogEntry>? _log;
+    List<ImportBatch>? _imports;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Me.IsProcurement) return;
+        _log = await Tools.RecentLogAsync(Me);
+        _imports = await Importer.HistoryAsync(Me);
+    }
+}

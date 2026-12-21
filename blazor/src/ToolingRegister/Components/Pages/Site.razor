@@ -1,0 +1,142 @@
+@page "/site/{Name}"
+@implements IDisposable
+@inject ToolService Tools
+@inject RegisterEvents Events
+@inject IJSRuntime JS
+
+<PageTitle>@Name · Tooling Register</PageTitle>
+
+<div class="page-head">
+    <div class="grow">
+        <div class="eyebrow"><Icon Name="pin" />Location</div>
+        <h1>@Name <span class="count">@CountText</span></h1>
+    </div>
+    <a class="btn" href="@ExportUrl" download><Icon Name="down" />Export</a>
+    @if (Me.CanAdd)
+    {
+        <button type="button" class="btn btn-accent" @onclick="() => Layout.OpenAdd(new ToolInput { Site = Name })"><Icon Name="plus" />Add tool</button>
+    }
+</div>
+
+@if (_rows is null)
+{
+    <p class="loading">Loading…</p>
+}
+else
+{
+    <div class="toolbar">
+        <label class="search">
+            <Icon Name="search" />
+            <input type="search" placeholder="Search this location…" autocomplete="off" aria-label="Search this location" @bind="_q" @bind:event="oninput" />
+            <kbd>/</kbd>
+        </label>
+        <select class="status-select" aria-label="Status filter" @bind="_status">
+            <option value="">All statuses</option>
+            @foreach (var s in ToolStatuses.All) { <option value="@s">@s</option> }
+        </select>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-ghost btn-sm" @onclick="ToggleAll">@(AnyOpen ? "Collapse all" : "Expand all")</button>
+    </div>
+
+    @if (Groups.Count > 1)
+    {
+        <div class="bay-chips">
+            @foreach (var g in Groups)
+            {
+                var bay = g.Bay;
+                <a href="@($"{MainLayout.SiteUrl(Name)}#{BaySection.AnchorId(bay)}")" @onclick="() => Jump(bay)" @onclick:preventDefault>@bay.Label <span>@g.Rows.Count</span></a>
+            }
+        </div>
+    }
+
+    @if (_rows.Count == 0)
+    {
+        <div class="empty">
+            <strong>No tools at @Name yet</strong>Add one, or import this location's sheet from the Excel register.
+            @if (Me.CanAdd) { <br /><button type="button" class="btn btn-accent" @onclick="() => Layout.OpenAdd(new ToolInput { Site = Name })"><Icon Name="plus" />Add tool</button> }
+        </div>
+    }
+    else if (Filtered.Count == 0)
+    {
+        <div class="empty"><strong>No matches</strong>Nothing at @Name matches that search.</div>
+    }
+    else
+    {
+        @foreach (var g in Groups)
+        {
+            <BaySection @key="g.Bay.Key" Bay="g.Bay" Rows="g.Rows" Open="Searching || !_collapsed.Contains(g.Bay.Key)" CanAdd="CanAddHere"
+                        Toggled="Toggle" AddClicked="b => Layout.OpenAdd(new ToolInput { Site = Name, Bay = b.Raw })" RowClicked="t => _open = t" />
+        }
+    }
+}
+
+@if (_open is not null)
+{
+    <ToolDialog Tool="_open" Sites="Layout.Sites.Select(s => s.Site).ToList()" Closed="Closed" />
+}
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [CascadingParameter] public MainLayout Layout { get; set; } = default!;
+    Actor Me => Layout.Me;
+
+    List<Tool>? _rows;
+    string _q = "", _status = "";
+    readonly HashSet<string> _collapsed = [];
+    Tool? _open;
+    string? _loadedFor;
+
+    bool Searching => !string.IsNullOrWhiteSpace(_q) || _status.Length > 0;
+    bool CanAddHere => Me.CanAdd && Me.CanWorkAt(Name);
+    List<Tool> Filtered => ToolService.Filter(_rows ?? [], _q, _status).ToList();
+    List<(BayInfo Bay, List<Tool> Rows)> Groups => Bays.GroupBy(Filtered, t => t.Bay);
+    bool AnyOpen => Groups.Any(g => !_collapsed.Contains(g.Bay.Key));
+
+    string CountText
+    {
+        get
+        {
+            if (_rows is null) return "";
+            var f = Filtered;
+            return $"{f.Count}{(Searching ? " of " + _rows.Count : "")} tools · {Format.Number(f.Sum(t => t.Qty ?? 0))} items · {Format.Plural(Groups.Count, "bay")}";
+        }
+    }
+
+    string ExportUrl => $"files/export.xlsx?site={Uri.EscapeDataString(Name)}&q={Uri.EscapeDataString(_q)}&status={Uri.EscapeDataString(_status)}";
+
+    protected override void OnInitialized() => Events.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == Name) return;
+        (_loadedFor, _rows, _q, _status) = (Name, null, "", "");
+        _collapsed.Clear();
+        _rows = await Tools.ListAsync(Name);
+    }
+
+    void OnChanged() => _ = InvokeAsync(async () => { _rows = await Tools.ListAsync(Name); StateHasChanged(); });
+
+    void Toggle(BayInfo b) { if (!_collapsed.Remove(b.Key)) _collapsed.Add(b.Key); }
+
+    void ToggleAll()
+    {
+        var keys = Groups.Select(g => g.Bay.Key).ToList();
+        if (AnyOpen) _collapsed.UnionWith(keys); else _collapsed.ExceptWith(keys);
+    }
+
+    async Task Jump(BayInfo b)
+    {
+        _collapsed.Remove(b.Key);
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("tr.scrollTo", BaySection.AnchorId(b));
+    }
+
+    void Closed(Tool? saved)
+    {
+        _open = null;
+        Events.RaiseChanged(); // reloads this page and the sidebar counts
+    }
+
+    public void Dispose() => Events.Changed -= OnChanged;
+}

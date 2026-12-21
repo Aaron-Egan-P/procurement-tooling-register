@@ -1,0 +1,174 @@
+@* Import from the Excel register (procurement only). Each sheet is a location. *@
+@inject ImportService Importer
+@inject CurrentUser Current
+@inject ToastService Toasts
+
+<div class="modal-backdrop" @onclick="Close">
+    <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="import-title" @onclick:stopPropagation>
+        <div class="dlg-pad">
+            <div class="dlg-title">
+                <h2 id="import-title">Import from Excel</h2>
+                <button type="button" class="icon-btn" aria-label="Close" @onclick="Close"><Icon Name="x" /></button>
+            </div>
+            <p class="hint">Upload the tool register workbook. Each sheet is a location. Tick the sheets to bring in, and rename the location first if you need to.</p>
+            <label class="dropzone">
+                <InputFile OnChange="Read" accept=".xlsx,.xlsm" hidden />
+                <Icon Name="up" /><span>@(_reading ? "Reading " + _filename + "…" : _filename ?? "Choose the .xlsx file")</span>
+            </label>
+
+            @if (_sheets is not null)
+            {
+                <div class="list scroll">
+                    <table class="data dense">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" title="Select all" checked="@(_choices.All(c => c.Selected || c.Sheet.Rows.Count == 0))" @onchange="SelectAll" /></th>
+                                <th>Sheet</th><th>Import as location</th><th class="num">Rows</th><th class="num">In register</th><th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in _choices)
+                            {
+                                var choice = c;
+                                <tr>
+                                    <td><input type="checkbox" @bind="choice.Selected" disabled="@(choice.Sheet.Rows.Count == 0)" /></td>
+                                    <td>@choice.Sheet.Sheet@if (choice.Sheet.Hidden) {<span class="muted"> (hidden)</span>}</td>
+                                    <td><input type="text" @bind="choice.Site" /></td>
+                                    <td class="num">@choice.Sheet.Rows.Count</td>
+                                    <td class="num">@(Counts.TryGetValue(choice.Sheet.Sheet.Trim(), out var n) ? n : "—")</td>
+                                    <td class="right"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => _preview = choice.Sheet">Preview</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <fieldset class="modes">
+                    <legend>Rows already in the register</legend>
+                    <label><input type="radio" name="mode" checked="@(_mode == ImportMode.New)" @onchange="() => _mode = ImportMode.New" /><span><b>Add new rows only.</b> Skips rows already imported, so re-uploading the same file is safe.</span></label>
+                    <label><input type="radio" name="mode" checked="@(_mode == ImportMode.Replace)" @onchange="() => _mode = ImportMode.Replace" /><span><b>Replace.</b> Removes earlier imported rows for the ticked locations, then imports. Tools added in the app are kept; edits to imported rows are lost.</span></label>
+                    <label><input type="radio" name="mode" checked="@(_mode == ImportMode.Append)" @onchange="() => _mode = ImportMode.Append" /><span><b>Append all.</b> Imports every row, even duplicates.</span></label>
+                </fieldset>
+
+                @if (_preview is not null)
+                {
+                    var groups = Bays.GroupBy(_preview.Rows, r => r.Bay);
+                    <h3 class="preview-h">Preview: @_preview.Sheet <span class="muted">@_preview.Rows.Count rows in @Format.Plural(groups.Count, "bay")</span></h3>
+                    <div class="list scroll">
+                        <table class="data dense">
+                            <thead><tr><th>Row</th><th>Bay</th><th>Date</th><th class="num">Qty</th><th>Description</th><th>Assigned to</th><th>Order #</th><th>Serial</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in _preview.Rows.Take(25))
+                                {
+                                    <tr>
+                                        <td class="muted">@r.SourceRow</td><td>@Bays.Info(r.Bay).Label</td><td class="nowrap">@Format.ToolDate(r.PurchaseDate, r.DateRaw)</td>
+                                        <td class="num">@Format.Number(r.Qty)</td><td>@r.Description</td><td>@r.AssignedTo</td><td>@r.OrderNo</td><td>@r.Serial</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+
+            @if (_results.Count > 0)
+            {
+                <div class="result">
+                    <b>Import complete</b>
+                    <ul>
+                        @foreach (var r in _results)
+                        {
+                            <li>@r.Sheet → <b>@r.Site</b>: @r.Inserted added@(r.Skipped > 0 ? $", {r.Skipped} already in the register" : "")@(r.Deleted > 0 ? $", {r.Deleted} old rows removed" : "")</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            <div class="actions">
+                <span class="grow"></span>
+                <button type="button" class="btn" @onclick="Close">Close</button>
+                <button type="button" class="btn btn-accent" disabled="@(Selected.Count == 0 || _busy)" @onclick="Import">@ImportLabel</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<SiteSummary> Sites { get; set; } = [];
+    /// <summary>Called on close with the location to open (when a single sheet was imported), else null.</summary>
+    [Parameter, EditorRequired] public EventCallback<string?> Closed { get; set; }
+
+    sealed class Choice(ParsedSheet sheet, bool selected)
+    {
+        public ParsedSheet Sheet { get; } = sheet;
+        public bool Selected { get; set; } = selected;
+        public string Site { get; set; } = sheet.Sheet.Trim();
+    }
+
+    List<ParsedSheet>? _sheets;
+    List<Choice> _choices = [];
+    ParsedSheet? _preview;
+    ImportMode _mode = ImportMode.New;
+    string? _filename;
+    bool _reading, _busy;
+    string? _progress;
+    readonly List<ImportResult> _results = [];
+
+    Dictionary<string, int> Counts => Sites.ToDictionary(s => s.Site, s => s.Count, StringComparer.Ordinal);
+    List<Choice> Selected => _choices.Where(c => c.Selected && c.Sheet.Rows.Count > 0).ToList();
+    string ImportLabel => _busy ? _progress ?? "Importing…"
+        : Selected is { Count: > 0 } sel ? $"Import {sel.Sum(c => c.Sheet.Rows.Count)} rows from {Format.Plural(sel.Count, "sheet")}" : "Import";
+
+    async Task Read(InputFileChangeEventArgs e)
+    {
+        _filename = e.File.Name;
+        _reading = true;
+        _results.Clear();
+        _preview = null;
+        try
+        {
+            // InputFile streams can't seek, which the zip reader needs: copy to memory first
+            using var ms = new MemoryStream();
+            await e.File.OpenReadStream(ImportService.MaxUploadBytes).CopyToAsync(ms);
+            ms.Position = 0;
+            _sheets = ImportService.Parse(ms);
+            var counts = Counts;
+            // tick sheets already in the register; on an empty register, just Procurement
+            _choices = _sheets.Select(s => new Choice(s, s.Rows.Count > 0 &&
+                (counts.Count > 0 ? counts.ContainsKey(s.Sheet.Trim()) : s.Sheet.Trim() == "Procurement S.A."))).ToList();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Xml.XmlException)
+        {
+            _sheets = null;
+            Toasts.Error("Could not read that file: " + ex.Message);
+        }
+        finally { _reading = false; }
+    }
+
+    void SelectAll(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        foreach (var c in _choices.Where(c => c.Sheet.Rows.Count > 0)) c.Selected = on;
+    }
+
+    async Task Import()
+    {
+        var sel = Selected;
+        if (sel.Count == 0) return;
+        var me = await Current.GetAsync();
+        _busy = true;
+        _results.Clear();
+        try
+        {
+            foreach (var c in sel)
+            {
+                _progress = $"Importing {c.Site}…";
+                StateHasChanged();
+                _results.Add(await Importer.ImportAsync(c.Sheet, c.Site, _mode, _filename, me));
+            }
+        }
+        catch (Exception ex) when (ex is ValidationException or PermissionException) { Toasts.Error("Import failed: " + ex.Message); }
+        finally { _busy = false; _progress = null; }
+    }
+
+    Task Close() => Closed.InvokeAsync(_results.Count == 1 ? _results[0].Site : null);
+}

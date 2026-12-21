@@ -1,0 +1,88 @@
+@page "/account/login"
+@layout Layout.AccountLayout
+@inject UserService UsersSvc
+@inject NavigationManager Nav
+@inject IConfiguration Config
+
+<PageTitle>@(_setup ? "Create the first login" : "Sign in") · Tooling Register</PageTitle>
+
+@* Server-rendered form: signing in sets the auth cookie, which needs the HTTP request. *@
+<form class="account-card" method="post" @formname="login" @onsubmit="Submit">
+    <AntiforgeryToken />
+    <div class="brand-row"><img src="img/henco.png" alt="HenCo Group" /><span>Tooling Register</span></div>
+    <h1>@(_setup ? "Create the first procurement login" : "Sign in")</h1>
+    <p class="hint">
+        @if (_setup)
+        {
+            <text>No logins exist yet. This account gets full procurement access, and you can add foremen and other procurement staff from the Users page.</text>
+        }
+        else
+        {
+            <text>Procurement and foremen sign in to add or change tools. Anyone can view the register without signing in.</text>
+        }
+    </p>
+    @if (_setup)
+    {
+        <label class="field"><span>Your name</span><input type="text" name="Form.Name" value="@Form.Name" autocomplete="name" /></label>
+    }
+    <label class="field"><span>Username</span><input type="text" name="Form.Username" value="@Form.Username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus /></label>
+    <label class="field"><span>Password</span><input type="password" name="Form.Password" autocomplete="@(_setup ? "new-password" : "current-password")" required /></label>
+    @if (_setup && _setupKeyRequired)
+    {
+        <label class="field"><span>Setup key</span><input type="password" name="Form.SetupKey" autocomplete="off" required /></label>
+    }
+    @if (_error is not null) { <p class="form-error">@_error</p> }
+    <button type="submit" class="btn btn-accent"><Icon Name="in" />@(_setup ? "Create login" : "Sign in")</button>
+    <p class="link-row"><a href="@ReturnTo">Back to the register (read only)</a></p>
+</form>
+
+@code {
+    [CascadingParameter] HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromForm] public LoginForm Form { get; set; } = new();
+
+    public sealed class LoginForm
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+        public string? Name { get; set; }
+        public string? SetupKey { get; set; }
+    }
+
+    bool _setup, _setupKeyRequired;
+    string? _error;
+
+    /// <summary>Only local paths, so the page can't be used to bounce people to another site.</summary>
+    string ReturnTo => ReturnUrl is { Length: > 0 } r && r.StartsWith('/') && !r.StartsWith("//") && !r.StartsWith("/\\") && !r.StartsWith("/account") ? r : "/";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // reached by an in-app link: reload so the page runs as a normal server form
+        if (HttpContext is null) { Nav.Refresh(forceReload: true); return; }
+        _setup = await UsersSvc.NeedsSetupAsync();
+        _setupKeyRequired = !string.IsNullOrEmpty(Config["Auth:SetupKey"]);
+    }
+
+    async Task Submit()
+    {
+        if (HttpContext is null) return;
+        AppUser user;
+        try
+        {
+            if (_setup)
+            {
+                user = await UsersSvc.SetupAsync(Form.Username ?? "", Form.Name, Form.Password ?? "", Form.SetupKey);
+            }
+            else
+            {
+                var r = await UsersSvc.LoginAsync(Form.Username ?? "", Form.Password ?? "");
+                if (r.User is null) { _error = r.Message; return; }
+                user = r.User;
+            }
+        }
+        catch (ValidationException ex) { _error = ex.Message; return; }
+
+        await Auth.AuthSetup.SignInAsync(HttpContext, user);
+        Nav.NavigateTo(user.MustChange ? "/account/password?forced=1&returnUrl=" + Uri.EscapeDataString(ReturnTo) : ReturnTo, forceLoad: true);
+    }
+}

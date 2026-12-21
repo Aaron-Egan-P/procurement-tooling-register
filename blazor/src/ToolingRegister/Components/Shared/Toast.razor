@@ -1,0 +1,32 @@
+@implements IDisposable
+@inject ToastService Toasts
+
+<div class="toast @(_show ? "show" : "") @(_err ? "err" : "")" role="status" aria-live="polite">
+    <Icon Name="@(_err ? "warn" : "check")" /><span>@_msg</span>
+</div>
+
+@code {
+    string _msg = "";
+    bool _show, _err;
+    CancellationTokenSource? _cts;
+
+    protected override void OnInitialized() => Toasts.OnShow += Show;
+
+    void Show(string msg, bool err) => _ = InvokeAsync(async () =>
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        (_msg, _err, _show) = (msg, err, true);
+        StateHasChanged();
+        try { await Task.Delay(err ? 6000 : 2600, token); } catch (TaskCanceledException) { return; }
+        _show = false;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Toasts.OnShow -= Show;
+        _cts?.Cancel();
+    }
+}

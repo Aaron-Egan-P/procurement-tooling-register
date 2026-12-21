@@ -1,0 +1,82 @@
+@page "/users"
+@inject UserService UsersSvc
+@inject ToolService Tools
+
+<PageTitle>Users · Tooling Register</PageTitle>
+
+<div class="page-head">
+    <div class="grow"><h1>Users @if (_users is not null) {<span class="count">@_users.Count(u => u.Active) active</span>}</h1></div>
+    @if (Me.IsProcurement)
+    {
+        <button type="button" class="btn btn-accent" @onclick="() => _editing = new AppUser()"><Icon Name="plus" />Add user</button>
+    }
+</div>
+
+@if (!Me.IsProcurement)
+{
+    <div class="empty"><strong>Procurement only</strong>Sign in with a procurement login to manage users.</div>
+}
+else if (_users is null)
+{
+    <p class="loading">Loading…</p>
+}
+else
+{
+    <p class="muted page-note">Procurement has full access. Foremen can add tools and change a tool's bay and status, and can be limited to certain locations. Anyone who isn't signed in can view the register but not change it.</p>
+    <div class="list">
+        <table class="data">
+            <thead><tr><th>Name</th><th>Username</th><th>Access</th><th class="hide-md">Locations</th><th class="hide-sm">Last sign-in</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var u in _users)
+                {
+                    var user = u;
+                    var sites = Actor.ParseSites(user.Sites);
+                    <tr class="clickable @(user.Active ? "" : "inactive")" @onclick="() => _editing = user">
+                        <td><strong>@(user.Name ?? user.Username)</strong>@if (user.Id == Me.UserId) {<span class="muted"> (you)</span>}</td>
+                        <td class="mono">@user.Username</td>
+                        <td>
+                            <span class="role-tag role-@user.Role">@Roles.Label(user.Role)</span>
+                            @if (!user.Active) {<span class="muted"> disabled</span>}
+                            else if (user.MustChange) {<span class="muted"> · temp password</span>}
+                        </td>
+                        <td class="hide-md">
+                            @if (user.Role != Roles.Foreman) { <span class="muted">All</span> }
+                            else if (sites.Count == 0) { <span class="muted">Any</span> }
+                            else { @string.Join(", ", sites) }
+                        </td>
+                        <td class="hide-sm muted">@(user.LastLogin is null ? "Never" : Format.When(user.LastLogin))</td>
+                        <td class="right"><span class="muted">Edit</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (_editing is not null)
+{
+    <UserDialog User="_editing" Sites="_sites" Closed="Closed" />
+}
+
+@code {
+    [CascadingParameter] public MainLayout Layout { get; set; } = default!;
+    Actor Me => Layout.Me;
+    List<AppUser>? _users;
+    List<string> _sites = [];
+    AppUser? _editing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Me.IsProcurement) return;
+        _sites = (await Tools.ListSitesAsync()).Select(s => s.Site).ToList();
+        await Load();
+    }
+
+    async Task Load() => _users = await UsersSvc.ListAsync(Me);
+
+    async Task Closed(bool changed)
+    {
+        _editing = null;
+        if (changed) await Load();
+    }
+}

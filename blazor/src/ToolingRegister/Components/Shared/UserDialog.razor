@@ -1,0 +1,116 @@
+@* Add or edit a login (procurement only). *@
+@inject UserService UsersSvc
+@inject CurrentUser Current
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+<div class="modal-backdrop" @onclick="() => Closed.InvokeAsync(false)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="user-title" @onclick:stopPropagation>
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <div class="dlg-title">
+                <h2 id="user-title">@(IsNew ? "Add user" : $"Edit {User.Name ?? User.Username}")</h2>
+                <button type="button" class="icon-btn" aria-label="Close" @onclick="() => Closed.InvokeAsync(false)"><Icon Name="x" /></button>
+            </div>
+            <div class="row">
+                <label class="field"><span>Name</span><input type="text" name="name" placeholder="e.g. Frank Ellis" @bind="_in.Name" /></label>
+                <label class="field"><span>Username *</span><input type="text" name="username" autocapitalize="none" spellcheck="false" placeholder="e.g. frank.e" required disabled="@(!IsNew)" @bind="_in.Username" /></label>
+            </div>
+            <div class="field">
+                <span class="field-label">Access</span>
+                <div class="role-pick">
+                    <label><input type="radio" name="role" checked="@(_in.Role == Roles.Procurement)" @onchange="() => _in.Role = Roles.Procurement" /><span><b>Procurement</b>Full access: add, edit, delete, import, manage users</span></label>
+                    <label><input type="radio" name="role" checked="@(_in.Role == Roles.Foreman)" @onchange="() => _in.Role = Roles.Foreman" /><span><b>Foreman</b>Add tools, and change a tool's bay and status</span></label>
+                </div>
+            </div>
+            @if (_in.Role == Roles.Foreman)
+            {
+                <div class="field">
+                    <span class="field-label">Locations this foreman can work at <span class="muted">(none ticked = any location)</span></span>
+                    <div class="site-pick">
+                        @foreach (var s in SiteChoices)
+                        {
+                            var site = s;
+                            <label><input type="checkbox" checked="@_in.Sites.Contains(site, StringComparer.OrdinalIgnoreCase)" @onchange="e => ToggleSite(site, e.Value is true)" /> @site</label>
+                        }
+                        @if (!SiteChoices.Any()) { <span class="muted">No locations yet. Import the register first, or leave as any.</span> }
+                    </div>
+                </div>
+            }
+            <label class="field">
+                <span>@(IsNew ? "Temporary password *" : "Reset password (optional)")</span>
+                <input type="text" name="password" autocomplete="off" spellcheck="false" required="@IsNew"
+                       placeholder="@(IsNew ? "They'll be asked to change it" : "Leave blank to keep their password")" @bind="_in.Password" />
+            </label>
+            @if (!IsNew)
+            {
+                <label class="switch"><input type="checkbox" @bind="_in.Active" /> Account active</label>
+            }
+            @if (_error is not null) { <p class="form-error">@_error</p> }
+            <div class="actions">
+                @if (!IsNew && User.Id != _me.UserId)
+                {
+                    <button type="button" class="btn btn-danger btn-ghost" @onclick="Delete"><Icon Name="trash" />Delete</button>
+                }
+                <span class="grow"></span>
+                <button type="button" class="btn" @onclick="() => Closed.InvokeAsync(false)">Cancel</button>
+                <button type="submit" class="btn btn-accent" disabled="@_busy"><Icon Name="check" />Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@code {
+    /// <summary>The login to edit, or a new AppUser (Id 0) to add one.</summary>
+    [Parameter, EditorRequired] public AppUser User { get; set; } = new();
+    [Parameter] public IReadOnlyList<string> Sites { get; set; } = [];
+    /// <summary>true if something was saved or deleted.</summary>
+    [Parameter, EditorRequired] public EventCallback<bool> Closed { get; set; }
+
+    bool IsNew => User.Id == 0;
+    Actor _me = Actor.Anonymous;
+    UserInput _in = new();
+    string? _error;
+    bool _busy;
+
+    IEnumerable<string> SiteChoices => Sites.Concat(_in.Sites).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await Current.GetAsync();
+        _in = IsNew
+            ? new UserInput { Role = Roles.Foreman, Active = true }
+            : new UserInput { Username = User.Username, Name = User.Name, Role = User.Role, Sites = Actor.ParseSites(User.Sites).ToList(), Active = User.Active };
+    }
+
+    void ToggleSite(string site, bool on)
+    {
+        _in.Sites.RemoveAll(s => string.Equals(s, site, StringComparison.OrdinalIgnoreCase));
+        if (on) _in.Sites.Add(site);
+    }
+
+    async Task Save()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (IsNew) await UsersSvc.CreateAsync(_in, _me); else await UsersSvc.UpdateAsync(User.Id, _in, _me);
+            Toasts.Show(IsNew ? $"Login created for {_in.Username.Trim().ToLowerInvariant()}" : "User saved");
+            await Closed.InvokeAsync(true);
+        }
+        catch (Exception ex) when (ex is ValidationException or PermissionException) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    async Task Delete()
+    {
+        if (!await JS.InvokeAsync<bool>("tr.confirm", $"Delete the login for {User.Name ?? User.Username}?\n\nTheir past changes stay in the activity log. To block them temporarily, untick \"Account active\" instead.")) return;
+        try
+        {
+            await UsersSvc.DeleteAsync(User.Id, _me);
+            Toasts.Show("User deleted");
+            await Closed.InvokeAsync(true);
+        }
+        catch (Exception ex) when (ex is ValidationException or PermissionException) { _error = ex.Message; }
+    }
+}

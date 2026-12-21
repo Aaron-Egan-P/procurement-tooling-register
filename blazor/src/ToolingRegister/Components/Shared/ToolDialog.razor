@@ -1,0 +1,197 @@
+@* Add, edit or view a tool. Render it only while open.
+   Procurement: edit everything + delete. Foreman: add, and change bay + status (at their own locations). Others: read only.
+   Before saving a new tool (or a changed serial) it asks the user to double-check the serial number. *@
+@inject ToolService Tools
+@inject CurrentUser Current
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+<div class="modal-backdrop" @onclick="Cancel">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tool-dialog-title" @onclick:stopPropagation>
+        <form class="tool-form @(_readOnly || _foreman ? "readonly" : "") @(_foreman ? "foreman" : "")" @onsubmit="Submit" @onsubmit:preventDefault>
+            <div class="dlg-title">
+                <h2 id="tool-dialog-title">@Title</h2>
+                <button type="button" class="icon-btn" aria-label="Close" @onclick="Cancel"><Icon Name="x" /></button>
+            </div>
+            <label class="field"><span>Description *</span><textarea name="description" rows="2" required @bind="_in.Description" disabled="@Locked("description")"></textarea></label>
+            <div class="row">
+                <label class="field"><span>Location *</span><input type="text" name="site" list="siteOptions" required @bind="_in.Site" disabled="@Locked("site")" /></label>
+                <label class="field"><span>Bay</span><input type="text" name="bay" list="bayOptions" placeholder="e.g. #1, S/V, P.O." @bind="_in.Bay" disabled="@Locked("bay")" /></label>
+            </div>
+            <div class="row">
+                <label class="field"><span>Assigned to</span><input type="text" name="assigned_to" placeholder="Person, department or rego" @bind="_in.AssignedTo" disabled="@Locked("assigned_to")" /></label>
+                <label class="field">
+                    <span>Status</span>
+                    <select name="status" @bind="_in.Status" disabled="@Locked("status")">
+                        @foreach (var s in ToolStatuses.All) { <option value="@s">@s</option> }
+                    </select>
+                </label>
+            </div>
+            <div class="row row-3">
+                <label class="field"><span>Purchase date</span><input type="date" name="purchase_date" @bind="_in.PurchaseDate" disabled="@Locked("purchase_date")" /></label>
+                <label class="field"><span>Qty</span><input type="number" step="any" name="qty" @bind="_in.Qty" disabled="@Locked("qty")" /></label>
+                <label class="field"><span>Order #</span><input type="text" name="order_no" @bind="_in.OrderNo" disabled="@Locked("order_no")" /></label>
+            </div>
+            <div class="row">
+                <label class="field"><span>Vendor / supplier</span><input type="text" name="vendor" list="vendorOptions" @bind="_in.Vendor" disabled="@Locked("vendor")" /></label>
+                <label class="field"><span>Delivery docket #</span><input type="text" name="docket" @bind="_in.Docket" disabled="@Locked("docket")" /></label>
+            </div>
+            <div class="row">
+                <label class="field"><span>Serial / engraved code</span><input type="text" name="serial" id="tool-serial" @bind="_in.Serial" disabled="@Locked("serial")" /></label>
+                <label class="field"><span>Section</span><input type="text" name="section" placeholder="Optional sub-heading" @bind="_in.Section" disabled="@Locked("section")" /></label>
+            </div>
+            <label class="field"><span>Notes</span><textarea name="notes" rows="2" @bind="_in.Notes" disabled="@Locked("notes")"></textarea></label>
+            @if (!string.IsNullOrEmpty(Meta)) { <p class="hint">@Meta</p> }
+
+            @if (Tool is not null && _me.IsProcurement)
+            {
+                <details @ontoggle="LoadHistory">
+                    <summary>Change history</summary>
+                    <ul class="history">
+                        @if (_history is null) { <li class="muted">Loading…</li> }
+                        else if (_history.Count == 0) { <li class="muted">No changes since it was added.</li> }
+                        else { @foreach (var l in _history) { <LogLine Log="l" /> } }
+                    </ul>
+                </details>
+            }
+
+            <div class="actions">
+                @if (Tool is not null && _me.IsProcurement)
+                {
+                    <button type="button" class="btn btn-danger btn-ghost" @onclick="Delete"><Icon Name="trash" />Delete</button>
+                }
+                <span class="grow"></span>
+                <button type="button" class="btn" @onclick="Cancel">@(_readOnly ? "Close" : "Cancel")</button>
+                @if (!_readOnly)
+                {
+                    <button type="submit" class="btn btn-accent" id="btnSave" disabled="@_busy"><Icon Name="check" />Save</button>
+                }
+            </div>
+        </form>
+    </div>
+</div>
+
+<datalist id="siteOptions">@foreach (var s in SiteChoices) { <option value="@s"></option> }</datalist>
+<datalist id="bayOptions">@foreach (var b in _bays) { <option value="@b"></option> }</datalist>
+<datalist id="vendorOptions">@foreach (var v in _vendors) { <option value="@v"></option> }</datalist>
+
+@if (_serialCheck)
+{
+    <SerialCheckDialog Input="_in" ExcludeId="Tool?.Id" Closed="SerialChecked" />
+}
+
+@code {
+    /// <summary>The tool to view/edit, or null to add a new one.</summary>
+    [Parameter] public Tool? Tool { get; set; }
+    /// <summary>Prefill for a new tool (location, bay).</summary>
+    [Parameter] public ToolInput? Defaults { get; set; }
+    /// <summary>Known locations, for the Location suggestions.</summary>
+    [Parameter] public IReadOnlyList<string> Sites { get; set; } = [];
+    /// <summary>Called with the saved tool, or null if cancelled / deleted.</summary>
+    [Parameter, EditorRequired] public EventCallback<Tool?> Closed { get; set; }
+
+    Actor _me = Actor.Anonymous;
+    ToolInput _in = new();
+    bool _readOnly, _foreman, _busy, _serialCheck;
+    List<string> _bays = [], _vendors = [];
+    List<ToolLog>? _history;
+
+    IEnumerable<string> SiteChoices => _me.IsForeman && _me.Sites.Count > 0 ? _me.Sites : Sites;
+
+    string Title => Tool is null ? "Add tool" : _readOnly ? "Tool details" : _foreman ? "Update bay or status" : "Edit tool";
+
+    string? Meta => Tool switch
+    {
+        null when _me.IsForeman && _me.Sites.Count > 0 => $"Your login can add tools to: {string.Join(", ", _me.Sites)}",
+        null => null,
+        _ when _foreman => "Foreman access: you can change the bay and status. Ask procurement to change anything else.",
+        _ => $"{(Tool.Source == ToolSources.Import ? $"Imported from sheet row {Tool.SourceRow?.ToString() ?? "?"}" : "Added in the app")}"
+             + (Tool.PurchaseDate is null && !string.IsNullOrEmpty(Tool.DateRaw) ? $" · original date text “{Tool.DateRaw}”" : "")
+             + $" · updated {Format.When(Tool.UpdatedAt)}{(Tool.UpdatedBy is null ? "" : " by " + Tool.UpdatedBy)}",
+    };
+
+    bool Locked(string field) => _readOnly || (_foreman && !Roles.ForemanEditable.Contains(field));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await Current.GetAsync();
+        if (Tool is not null)
+        {
+            _in = ToolInput.From(Tool);
+            _foreman = _me.IsForeman && _me.CanWorkAt(Tool.Site);
+            _readOnly = !_me.IsProcurement && !_foreman;
+        }
+        else
+        {
+            _in = new ToolInput { Qty = 1, PurchaseDate = DateOnly.FromDateTime(DateTime.Now), Status = ToolStatuses.InService };
+            if (Defaults is not null) { _in.Site = Defaults.Site; _in.Bay = Defaults.Bay; }
+            // a foreman limited to locations: start on one they can use
+            if (_me.IsForeman && _me.Sites.Count > 0 && !_me.CanWorkAt(_in.Site)) _in.Site = _me.Sites.Count == 1 ? _me.Sites[0] : "";
+            _readOnly = !_me.CanAdd;
+        }
+
+        var site = string.IsNullOrEmpty(_in.Site) ? null : _in.Site;
+        if (site is not null)
+        {
+            var rows = await Tools.ListAsync(site);
+            _bays = Bays.GroupBy(rows, t => t.Bay).Where(g => g.Bay.Raw.Length > 0).Select(g => g.Bay.Raw).ToList();
+            _vendors = rows.Select(r => r.Vendor).Where(v => !string.IsNullOrEmpty(v)).Distinct().Order().ToList()!;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first || _readOnly) return;
+        await JS.InvokeVoidAsync("tr.focus", _foreman ? "[name=bay]" : Tool is null && string.IsNullOrEmpty(_in.Site) ? "[name=site]" : "[name=description]");
+    }
+
+    async Task LoadHistory()
+    {
+        if (_history is not null || Tool is null) return;
+        _history = await Tools.LogForToolAsync(Tool.Id, _me);
+    }
+
+    Task Submit()
+    {
+        if (_readOnly || _busy) return Task.CompletedTask;
+        // double-check the serial when adding a tool, or when procurement changes it
+        var serialChanged = Tool is null || (_me.IsProcurement && (Tool.Serial ?? "") != (_in.Serial ?? "").Trim());
+        if (serialChanged) { _serialCheck = true; return Task.CompletedTask; }
+        return Save();
+    }
+
+    async Task SerialChecked(bool ok)
+    {
+        _serialCheck = false;
+        if (ok) await Save();
+        else await JS.InvokeVoidAsync("tr.focus", "#tool-serial");
+    }
+
+    async Task Save()
+    {
+        _busy = true;
+        try
+        {
+            var saved = Tool is null ? await Tools.CreateAsync(_in, _me) : await Tools.UpdateAsync(Tool.Id, _in, _me);
+            Toasts.Show(Tool is null ? "Tool added" : "Saved");
+            await Closed.InvokeAsync(saved);
+        }
+        catch (Exception ex) when (ex is ValidationException or PermissionException) { Toasts.Error(ex.Message); }
+        finally { _busy = false; }
+    }
+
+    async Task Delete()
+    {
+        if (Tool is null) return;
+        if (!await JS.InvokeAsync<bool>("tr.confirm", $"Delete this tool from the register?\n\n{Tool.Description}\n\nIt stays in the activity log.")) return;
+        try
+        {
+            await Tools.DeleteAsync(Tool.Id, _me);
+            Toasts.Show("Deleted");
+            await Closed.InvokeAsync(null);
+        }
+        catch (PermissionException ex) { Toasts.Error(ex.Message); }
+    }
+
+    Task Cancel() => _serialCheck ? Task.CompletedTask : Closed.InvokeAsync(null);
+}

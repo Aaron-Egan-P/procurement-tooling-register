@@ -1,0 +1,127 @@
+@page "/"
+@implements IDisposable
+@inject ToolService Tools
+@inject RegisterEvents Events
+
+<PageTitle>All locations · Tooling Register</PageTitle>
+
+<div class="page-head">
+    <div class="grow"><h1>All locations <span class="count">@Total tools · @Format.Plural(_sites.Count, "location")</span></h1></div>
+    <a class="btn" href="files/export.xlsx" download><Icon Name="down" />Export all</a>
+</div>
+<div class="toolbar">
+    <label class="search">
+        <Icon Name="search" />
+        <input type="search" placeholder="Search every location: description, serial, order #, person…" autocomplete="off" aria-label="Search every location"
+               value="@_q" @oninput="Search" />
+        <kbd>/</kbd>
+    </label>
+</div>
+
+@if (string.IsNullOrWhiteSpace(_q))
+{
+    @if (_sites.Count == 0)
+    {
+        <div class="empty">
+            <strong>The register is empty</strong>
+            @if (Me.IsProcurement) { <text>Use <b>Import Excel</b> in the sidebar to load the tool register workbook.</text> }
+            else { <text>Procurement hasn't loaded any locations yet.</text> }
+        </div>
+    }
+    else
+    {
+        <div class="cards">
+            @foreach (var s in _sites)
+            {
+                <a class="card" href="@MainLayout.SiteUrl(s.Site)">
+                    <div class="card-top"><Icon Name="pin" /><span class="card-name">@s.Site</span></div>
+                    <div class="card-stats">
+                        <div><b>@s.Count</b><span>tool lines</span></div>
+                        <div><b>@Format.Number(s.Qty)</b><span>items</span></div>
+                        <div><b>@s.Bays</b><span>bays</span></div>
+                    </div>
+                    <div class="card-foot">@(s.LastPurchase is { } d ? "Last purchase " + Format.Date(d) : "No purchase dates")</div>
+                </a>
+            }
+        </div>
+    }
+}
+else if (_all is null)
+{
+    <p class="loading">Searching…</p>
+}
+else
+{
+    var matches = ToolService.Filter(_all, _q, null).ToList();
+    if (matches.Count == 0)
+    {
+        <div class="empty"><strong>No matches</strong>Nothing in any location matches “@_q”.</div>
+    }
+    else
+    {
+        var bySite = matches.GroupBy(t => t.Site).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        <p class="muted result-count">@Format.Plural(matches.Count, "match", "matches") across @Format.Plural(bySite.Count, "location")</p>
+        @foreach (var g in bySite)
+        {
+            <section class="site-block">
+                <a class="site-title" href="@MainLayout.SiteUrl(g.Key)"><Icon Name="pin" />@g.Key <span class="count">@g.Count()</span></a>
+                @foreach (var bay in Bays.GroupBy(g, t => t.Bay))
+                {
+                    <BaySection Bay="bay.Bay" Rows="bay.Rows" Collapsible="false" CanAdd="false" RowClicked="t => _open = t" />
+                }
+            </section>
+        }
+    }
+}
+
+@if (_open is not null)
+{
+    <ToolDialog Tool="_open" Sites="_sites.Select(s => s.Site).ToList()" Closed="Closed" />
+}
+
+@code {
+    [CascadingParameter] public MainLayout Layout { get; set; } = default!;
+    Actor Me => Layout.Me;
+
+    string _q = "";
+    List<SiteSummary> _sites = [];
+    List<Tool>? _all;
+    Tool? _open;
+    CancellationTokenSource? _debounce;
+
+    int Total => _sites.Sum(s => s.Count);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Events.Changed += OnChanged;
+        _sites = await Tools.ListSitesAsync();
+    }
+
+    async Task Search(ChangeEventArgs e)
+    {
+        _q = e.Value?.ToString() ?? "";
+        _debounce?.Cancel();
+        _debounce = new CancellationTokenSource();
+        try { await Task.Delay(150, _debounce.Token); } catch (TaskCanceledException) { return; }
+        _all ??= await Tools.ListAsync(null);
+    }
+
+    void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        _sites = await Tools.ListSitesAsync();
+        _all = string.IsNullOrWhiteSpace(_q) ? null : await Tools.ListAsync(null);
+        StateHasChanged();
+    });
+
+    void Closed(Tool? saved)
+    {
+        _open = null;
+        Events.RaiseChanged();
+    }
+
+    public void Dispose()
+    {
+        Events.Changed -= OnChanged;
+        _debounce?.Cancel();
+    }
+}

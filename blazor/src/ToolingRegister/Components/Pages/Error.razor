@@ -1,0 +1,16 @@
+@page "/Error"
+
+<PageTitle>Error · Tooling Register</PageTitle>
+
+<div class="empty">
+    <strong>Something went wrong</strong>
+    The error has been logged.@if (ShowRequestId) {<text> Request ID: <code>@RequestId</code></text>}
+    <br /><a class="btn" href="">Back to all locations</a>
+</div>
+
+@code {
+    [CascadingParameter] HttpContext? HttpContext { get; set; }
+    string? RequestId { get; set; }
+    bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+    protected override void OnInitialized() => RequestId = System.Diagnostics.Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}
