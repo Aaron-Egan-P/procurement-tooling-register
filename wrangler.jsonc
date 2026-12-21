@@ -12,7 +12,7 @@
       "binding": "DB",
       "database_name": "tooling-register",
       // Replace with the id printed by: npx wrangler d1 create tooling-register
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c256a8e6-fc75-4c6f-bde5-506d30a40bed",
       "migrations_dir": "migrations"
     }
   ],
