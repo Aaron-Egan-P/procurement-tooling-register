@@ -40,9 +40,17 @@ const state = {
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {} };
   if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['content-type'] = 'application/json'; }
-  const res = await fetch(path, init);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText || 'Request failed');
+  let res;
+  try { res = await fetch(path, init); } catch (e) { throw new Error('Network error: ' + e.message); }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
+  if (res.redirected && !data) throw new Error('Redirected to a sign-in page. Refresh the page and sign in again.');
+  if (!res.ok || data === null) {
+    if (data && data.error) throw new Error(data.error);
+    const snippet = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+    throw new Error(`HTTP ${res.status}${snippet ? ': ' + snippet : ''}`);
+  }
   return data;
 }
 
@@ -514,9 +522,20 @@ async function doImport() {
   btn.textContent = 'Importing…';
   try {
     const results = [];
+    const CHUNK = 150;
     for (const s of sheets) {
-      const r = await api('/api/import', { method: 'POST', body: { filename: state.filename, mode, sheets: [s] } });
-      results.push(...r.results);
+      const total = { sheet: s.sheet, site: s.site, inserted: 0, skipped: 0, deleted: 0 };
+      const importIds = [];
+      for (let i = 0; i < s.rows.length; i += CHUNK) {
+        btn.textContent = `Importing ${s.site} (${Math.min(i + CHUNK, s.rows.length)}/${s.rows.length})…`;
+        // only the first chunk of a sheet may replace; later chunks append (replace) or dedupe (new)
+        const m = mode === 'replace' && i > 0 ? 'append' : mode;
+        const r = await api('/api/import', { method: 'POST', body: { filename: state.filename, mode: m, sheets: [{ ...s, rows: s.rows.slice(i, i + CHUNK), exclude_import_ids: importIds }] } });
+        const x = r.results[0] || {};
+        if (x.import_id) importIds.push(x.import_id);
+        total.inserted += x.inserted || 0; total.skipped += x.skipped || 0; total.deleted += x.deleted || 0;
+      }
+      results.push(total);
     }
     const box = $('#importResult');
     box.innerHTML = `<b>Import complete</b><ul>${results.map((r) =>
@@ -629,6 +648,7 @@ async function init() {
   bind();
   applyThemeButton();
   try {
+    await api('/api/health');
     const meta = await api('/api/meta');
     state.statuses = meta.statuses;
     await loadSites();

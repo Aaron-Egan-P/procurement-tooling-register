@@ -14,11 +14,20 @@ if (process.env.CF_ACCESS_CLIENT_ID) {
   headers['CF-Access-Client-Secret'] = process.env.CF_ACCESS_CLIENT_SECRET;
 }
 const sheets = parseWorkbook(XLSX, readFileSync(file)).filter((s) => s.rows.length && (!only.length || only.includes(s.sheet)));
+const CHUNK = 150;
 for (const s of sheets) {
-  const res = await fetch(new URL('/api/import', base), {
-    method: 'POST', headers,
-    body: JSON.stringify({ filename: basename(file), mode, sheets: [{ sheet: s.sheet, site: s.sheet.trim(), rows: s.rows }] }),
-  });
-  const out = await res.json();
-  console.log(res.status, JSON.stringify(out.results?.[0] ?? out));
+  const ids = []; const tot = { inserted: 0, skipped: 0, deleted: 0 };
+  for (let i = 0; i < s.rows.length; i += CHUNK) {
+    const m = mode === 'replace' && i > 0 ? 'append' : mode;
+    const res = await fetch(new URL('/api/import', base), {
+      method: 'POST', headers,
+      body: JSON.stringify({ filename: basename(file), mode: m, sheets: [{ sheet: s.sheet, site: s.sheet.trim(), rows: s.rows.slice(i, i + CHUNK), exclude_import_ids: ids }] }),
+    });
+    const text = await res.text();
+    let out; try { out = JSON.parse(text); } catch { console.error(res.status, text.slice(0, 300)); process.exit(1); }
+    if (!res.ok) { console.error(res.status, out.error); process.exit(1); }
+    const x = out.results[0]; ids.push(x.import_id);
+    tot.inserted += x.inserted; tot.skipped += x.skipped; tot.deleted += x.deleted;
+  }
+  console.log(s.sheet.padEnd(18), JSON.stringify(tot));
 }

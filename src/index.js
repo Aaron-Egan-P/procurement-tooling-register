@@ -169,9 +169,13 @@ async function importSheets(env, req) {
       const r = await env.DB.prepare(`DELETE FROM tools WHERE site = ? AND source = 'import'`).bind(site).run();
       deleted = r.meta?.changes ?? 0;
     } else if (mode === 'new') {
+      // ignore rows added by earlier chunks of this same upload
+      const skipIds = (Array.isArray(sh.exclude_import_ids) ? sh.exclude_import_ids : []).map(Number).filter(Number.isInteger).slice(0, 50);
       const { results } = await env.DB.prepare(
-        `SELECT fingerprint, COUNT(*) AS n FROM tools WHERE site = ? AND fingerprint IS NOT NULL GROUP BY fingerprint`
-      ).bind(site).all();
+        `SELECT fingerprint, COUNT(*) AS n FROM tools WHERE site = ? AND fingerprint IS NOT NULL
+         ${skipIds.length ? `AND (import_id IS NULL OR import_id NOT IN (${skipIds.map(() => '?').join(',')}))` : ''}
+         GROUP BY fingerprint`
+      ).bind(site, ...skipIds).all();
       for (const r of results) existing.set(r.fingerprint, r.n);
     }
 
@@ -196,7 +200,7 @@ async function importSheets(env, req) {
     await runBatches(env.DB, stmts);
     await env.DB.prepare(`UPDATE imports SET inserted = ?, skipped = ?, deleted = ? WHERE id = ?`)
       .bind(stmts.length, skipped, deleted, imp.id).run();
-    out.push({ sheet: sh.sheet, site, inserted: stmts.length, skipped, deleted });
+    out.push({ sheet: sh.sheet, site, inserted: stmts.length, skipped, deleted, import_id: imp.id });
   }
   return json({ mode, results: out });
 }
@@ -204,6 +208,16 @@ async function importSheets(env, req) {
 async function listImports(env) {
   const { results } = await env.DB.prepare('SELECT * FROM imports ORDER BY id DESC LIMIT 100').all();
   return json(results);
+}
+
+async function health(env) {
+  if (!env.DB) return bad('No D1 binding named DB on this Worker. Check d1_databases in wrangler.jsonc.', 500);
+  const { results } = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all();
+  const have = results.map((r) => r.name);
+  const missing = ['tools', 'imports', 'tool_log'].filter((t) => !have.includes(t));
+  if (missing.length) return bad(`Database tables missing (${missing.join(', ')}). Run: npx wrangler d1 migrations apply tooling-register --remote`, 500);
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM tools').first();
+  return json({ ok: true, tools: n.n });
 }
 
 // ---------- router ----------
@@ -217,25 +231,29 @@ export default {
     try {
       const m = req.method;
       if (p === '/api/meta' && m === 'GET') return json({ statuses: STATUSES, user: userOf(req) });
-      if (p === '/api/sites' && m === 'GET') return listSites(env);
-      if (p === '/api/tools' && m === 'GET') return listTools(env, url);
-      if (p === '/api/tools' && m === 'POST') return createTool(env, req);
-      if (p === '/api/import' && m === 'POST') return importSheets(env, req);
-      if (p === '/api/imports' && m === 'GET') return listImports(env);
-      if (p === '/api/log' && m === 'GET') return recentLog(env);
+      if (p === '/api/health' && m === 'GET') return await health(env);
+      if (p === '/api/sites' && m === 'GET') return await listSites(env);
+      if (p === '/api/tools' && m === 'GET') return await listTools(env, url);
+      if (p === '/api/tools' && m === 'POST') return await createTool(env, req);
+      if (p === '/api/import' && m === 'POST') return await importSheets(env, req);
+      if (p === '/api/imports' && m === 'GET') return await listImports(env);
+      if (p === '/api/log' && m === 'GET') return await recentLog(env);
 
       const t = p.match(/^\/api\/tools\/(\d+)(\/log)?$/);
       if (t) {
         const id = Number(t[1]);
-        if (t[2] && m === 'GET') return toolLog(env, id);
+        if (t[2] && m === 'GET') return await toolLog(env, id);
         if (!t[2] && m === 'GET') { const r = await getTool(env, id); return r ? json(r) : bad('Not found', 404); }
-        if (!t[2] && m === 'PUT') return updateTool(env, req, id);
-        if (!t[2] && m === 'DELETE') return deleteTool(env, req, id);
+        if (!t[2] && m === 'PUT') return await updateTool(env, req, id);
+        if (!t[2] && m === 'DELETE') return await deleteTool(env, req, id);
       }
       return bad('Not found', 404);
     } catch (e) {
       console.error(e);
-      return bad(e.message || 'Server error', 500);
+      let msg = e.message || 'Server error';
+      if (/no such table/i.test(msg)) msg = 'Database tables missing. Run: npx wrangler d1 migrations apply tooling-register --remote';
+      if (!env.DB) msg = 'No D1 binding named DB on this Worker. Check d1_databases in wrangler.jsonc.';
+      return bad(msg, 500);
     }
   },
 };
